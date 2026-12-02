@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-02T15:58:55.020Z",
+  "updatedAt": "2026-12-02T16:03:36.333Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -19,11 +19,67 @@
         "mermaid",
         "excalidraw"
       ],
+      "media": {
+        "cover": {
+          "dark": "previews/excalidraw-cover-dark.webp",
+          "light": "previews/excalidraw-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/excalidraw-preview-dark.webp",
+          "light": "previews/excalidraw-preview-light.webp"
+        },
+        "alt": "无限白板画布上的流程图节点、分支连线与悬浮绘图工具栏",
+        "example": "把库存校验流程画出来，标出库存充足和不足的两条路径。"
+      },
       "provides": {
         "skills": [
           "diagram-authoring"
         ],
-        "extension": true
+        "skillDetails": [
+          {
+            "path": "extension/skills/diagram-authoring",
+            "name": "diagram-authoring",
+            "description": ">-"
+          }
+        ],
+        "extension": true,
+        "extensionDetails": {
+          "path": "extension",
+          "id": "studio.excalidraw",
+          "name": "Excalidraw",
+          "description": "完全独立的实时画布插件，在当前会话工具面板中编辑、绘制和导出图形。",
+          "tools": [
+            "excalidraw_draw",
+            "excalidraw_read"
+          ],
+          "toolDetails": [
+            {
+              "name": "excalidraw_draw",
+              "description": "画图默认首选：自动打开当前会话工具面板画布并实时逐笔绘制；同一会话新标题会自动建独立画板并支持切换。"
+            },
+            {
+              "name": "excalidraw_read",
+              "description": "查看当前会话的画板清单、活动画板版本、节点及其连线。"
+            }
+          ],
+          "panels": [
+            {
+              "id": "board",
+              "title": "Excalidraw",
+              "description": "实时画布",
+              "slot": "tool.view",
+              "scope": "session"
+            }
+          ],
+          "commands": [
+            {
+              "id": "excalidraw",
+              "title": "打开 Excalidraw 画布",
+              "description": "查看当前聊天的画布",
+              "placement": "composer"
+            }
+          ]
+        }
       },
       "icon": "assets/icon.png",
       "versions": [
@@ -52,11 +108,92 @@
         "kanban",
         "tasks"
       ],
+      "media": {
+        "cover": {
+          "dark": "previews/task-board-cover-dark.webp",
+          "light": "previews/task-board-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/task-board-preview-dark.webp",
+          "light": "previews/task-board-preview-light.webp"
+        },
+        "alt": "任务看板四列视图与右侧任务详情抽屉，展示优先级标记、进度条与项目标签",
+        "example": "帮我整理本周完成的任务，列出仍然受阻的事项。"
+      },
       "provides": {
         "skills": [
           "task-board-reporting"
         ],
-        "extension": true
+        "skillDetails": [
+          {
+            "path": "skills/task-board-reporting",
+            "name": "task-board-reporting",
+            "description": "Query Pi Studio Task Board records and synthesize daily reports, weekly reports, or project-specific progress summaries in any conversation or temporary chat."
+          }
+        ],
+        "extension": true,
+        "extensionDetails": {
+          "path": "extension",
+          "id": "studio.task-board",
+          "name": "任务看板",
+          "description": "完全独立的全局任务看板插件：支持任务类型、多项目关联、进展记录与归档，并向任意会话或临时会话提供统计与日报周报工具。",
+          "tools": [
+            "task_board_list",
+            "task_board_get",
+            "task_board_summary",
+            "task_board_create",
+            "task_board_update",
+            "task_board_add_note",
+            "task_board_archive"
+          ],
+          "toolDetails": [
+            {
+              "name": "task_board_list",
+              "description": "按状态、类型、关联项目、归档范围和本地日期查询全局任务。"
+            },
+            {
+              "name": "task_board_get",
+              "description": "按任务 ID 查看详情、关联项目、起止时间与完整进展记录。"
+            },
+            {
+              "name": "task_board_summary",
+              "description": "按任意时间范围（可选项目与类型）汇总完成成果、跨天推进、阻塞项与下阶段计划，用于生成日报/周报。"
+            },
+            {
+              "name": "task_board_create",
+              "description": "创建一条或多条全局任务，可设置类型、状态、优先级、关联项目、排期与初始进展。"
+            },
+            {
+              "name": "task_board_update",
+              "description": "更新指定任务的标题、详情、状态、类型、优先级、关联项目、起止时间，或附带记录进展。"
+            },
+            {
+              "name": "task_board_add_note",
+              "description": "为指定任务追加一条带时间戳的进展记录。"
+            },
+            {
+              "name": "task_board_archive",
+              "description": "归档已完成任务、批量归档已完成列、恢复到看板或重新打开已归档任务。"
+            }
+          ],
+          "panels": [
+            {
+              "id": "board",
+              "title": "任务看板",
+              "description": "跨工作区与会话管理同一份全局任务。",
+              "slot": "tool.view",
+              "scope": "global"
+            }
+          ],
+          "commands": [
+            {
+              "id": "taskboard",
+              "title": "打开任务看板",
+              "description": "在工具面板打开全局任务看板。",
+              "placement": "composer"
+            }
+          ]
+        }
       },
       "icon": "assets/icon.png",
       "versions": [
@@ -89,18 +226,84 @@
         "学习",
         "notes"
       ],
+      "media": {
+        "cover": {
+          "dark": "previews/notes-library-cover-dark.webp",
+          "light": "previews/notes-library-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/notes-library-preview-dark.webp",
+          "light": "previews/notes-library-preview-light.webp"
+        },
+        "alt": "三栏知识库界面：左侧文档目录树、中间正文与代码块阅读区、右侧本页大纲",
+        "example": "在知识库中查找关于推理模型的笔记。"
+      },
       "provides": {
         "skills": [
           "para-notes"
         ],
-        "extension": true
+        "skillDetails": [
+          {
+            "path": "skills/para-notes",
+            "name": "para-notes",
+            "description": "使用 Pi Studio 全局知识库搜索、阅读、整理学习笔记，或将项目结论沉淀到既有 PARA 目录。"
+          }
+        ],
+        "extension": true,
+        "extensionDetails": {
+          "path": "extension",
+          "id": "studio.notes-library",
+          "name": "知识库",
+          "description": "跨工作区阅读、编辑和搜索同一个本地 PARA 知识库。",
+          "tools": [
+            "notes_library_list",
+            "notes_library_search",
+            "notes_library_read",
+            "notes_library_write"
+          ],
+          "toolDetails": [
+            {
+              "name": "notes_library_list",
+              "description": "读取知识库的目录入口及实际的 PARA 分类名称。"
+            },
+            {
+              "name": "notes_library_search",
+              "description": "按关键词和可选的 PARA 分类搜索标题及正文。"
+            },
+            {
+              "name": "notes_library_read",
+              "description": "读取 Markdown 或 HTML 笔记及其文件版本。"
+            },
+            {
+              "name": "notes_library_write",
+              "description": "按文件版本创建或更新 Markdown 或 HTML 笔记。"
+            }
+          ],
+          "panels": [
+            {
+              "id": "library",
+              "title": "知识库",
+              "description": "打开本地 PARA 目录，阅读和编辑 Markdown 或 HTML。",
+              "slot": "tool.view",
+              "scope": "global"
+            }
+          ],
+          "commands": [
+            {
+              "id": "notes",
+              "title": "打开知识库",
+              "description": "打开全局知识库工作台。",
+              "placement": "composer"
+            }
+          ]
+        }
       },
       "icon": "assets/icon.png",
       "versions": [
         {
           "version": "1.4.3",
           "packagePath": "packages/notes-library",
-          "sha256": "c34f79b68a05b11d6b72d4afc671c98b4cd3c749b8ce098c5f16ceddd64706c5",
+          "sha256": "03ba11fbe82b684e05b532d97b957c6abb3c47f12dc97bcf089a617ba0c97a67",
           "publishedAt": "2026-12-01T00:00:00.000Z"
         }
       ]

@@ -17,6 +17,8 @@ const CATALOG_PATH = path.join(ROOT, 'catalog.json');
 const SITE_DIR = path.join(ROOT, 'site');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const ICONS_DIR = path.join(SITE_DIR, 'icons');
+const PREVIEWS_SRC_DIR = path.join(ROOT, 'previews');
+const PREVIEWS_SITE_DIR = path.join(SITE_DIR, 'previews');
 
 const ZIP_LOCAL_FILE = 0x04034b50;
 const ZIP_CENTRAL_DIRECTORY = 0x02014b50;
@@ -150,11 +152,36 @@ function createZipArchive(files) {
   return Buffer.concat([...localParts, centralBuffer, eocd]);
 }
 
-function summarizeProvides(manifest) {
+function readSkillMeta(skillDir) {
+  try {
+    const raw = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+    const fm = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] || '';
+    const readField = (key) => {
+      const m = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(fm);
+      return m ? m[1].trim().replace(/^["']|["']$/g, '') : '';
+    };
+    return {
+      name: readField('name') || path.basename(skillDir),
+      description: readField('description'),
+    };
+  } catch {
+    return { name: path.basename(skillDir), description: '' };
+  }
+}
+
+function summarizeProvides(manifest, packageDir) {
   const provides = manifest.provides || {};
   const result = {};
   if (Array.isArray(provides.mcp) && provides.mcp.length) {
     result.mcp = provides.mcp.map((item) => item.name || String(item)).filter(Boolean);
+    result.mcpDetails = provides.mcp
+      .filter((item) => item?.name)
+      .map((item) => ({
+        name: String(item.name),
+        ...(typeof item.description === 'string' && item.description.trim()
+          ? { description: item.description.trim() }
+          : {}),
+      }));
   }
   if (Array.isArray(provides.skills) && provides.skills.length) {
     result.skills = provides.skills.map((item) => {
@@ -163,12 +190,60 @@ function summarizeProvides(manifest) {
       if (typeof item?.path === 'string' && item.path) return path.basename(item.path);
       return '';
     }).filter(Boolean);
+    const skillDetails = provides.skills
+      .filter((item) => item && typeof item.path === 'string')
+      .map((item) => {
+        const meta = readSkillMeta(path.join(packageDir, item.path));
+        return { path: item.path, name: meta.name, description: meta.description };
+      });
+    if (skillDetails.length) result.skillDetails = skillDetails;
   }
   if (Array.isArray(provides.cli) && provides.cli.length) {
     result.cli = provides.cli.map((item) => item.id || item.name || String(item)).filter(Boolean);
   }
   if (provides.extension) {
     result.extension = true;
+    const extRel = typeof provides.extension?.path === 'string' ? provides.extension.path : 'extension';
+    const extManifestPath = path.join(packageDir, extRel, 'pi-studio.extension.json');
+    if (fs.existsSync(extManifestPath)) {
+      const ext = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+      const toolDetails = Array.isArray(ext.contributes?.tools)
+        ? ext.contributes.tools
+          .filter((tool) => tool?.name)
+          .map((tool) => ({ name: String(tool.name), description: String(tool.description || '') }))
+        : [];
+      const panels = Array.isArray(ext.contributes?.panels)
+        ? ext.contributes.panels
+          .filter((panel) => panel?.id)
+          .map((panel) => ({
+            id: String(panel.id),
+            title: String(panel.title || panel.id),
+            description: String(panel.description || ''),
+            slot: String(panel.slot || ''),
+            scope: String(panel.view?.scope || ''),
+          }))
+        : [];
+      const commands = Array.isArray(ext.contributes?.commands)
+        ? ext.contributes.commands
+          .filter((cmd) => cmd?.id)
+          .map((cmd) => ({
+            id: String(cmd.id),
+            title: String(cmd.title || cmd.id),
+            description: String(cmd.description || ''),
+            placement: String(cmd.placement || ''),
+          }))
+        : [];
+      result.extensionDetails = {
+        path: extRel,
+        id: String(ext.id || ''),
+        name: String(ext.name || ''),
+        description: String(ext.description || ''),
+        tools: toolDetails.map((tool) => tool.name),
+        toolDetails,
+        panels,
+        commands,
+      };
+    }
   }
   return result;
 }
@@ -243,6 +318,9 @@ function main() {
   fs.rmSync(SITE_DIR, { recursive: true, force: true });
   fs.mkdirSync(DIST_DIR, { recursive: true });
   fs.mkdirSync(ICONS_DIR, { recursive: true });
+  if (fs.existsSync(PREVIEWS_SRC_DIR)) {
+    fs.cpSync(PREVIEWS_SRC_DIR, PREVIEWS_SITE_DIR, { recursive: true });
+  }
 
   const remotePlugins = [];
   const localPlugins = [];
@@ -296,7 +374,8 @@ function main() {
       ...(meta.homepage ? { homepage: meta.homepage } : {}),
       repository: meta.repository || catalog.repository,
       keywords: Array.isArray(meta.keywords) ? meta.keywords : [],
-      provides: summarizeProvides(manifest),
+      ...(meta.media ? { media: meta.media } : {}),
+      provides: summarizeProvides(manifest, packageDir),
     };
 
     remotePlugins.push({
