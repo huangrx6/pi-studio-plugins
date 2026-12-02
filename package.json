@@ -1,0 +1,19 @@
+{
+  "name": "pi-studio-plugins",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Official plugin marketplace repository and GitHub Pages registry for Pi Studio.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/huangrx6/pi-studio-plugins.git"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-registry.mjs",
+    "test": "node scripts/test-plugins.mjs"
+  }
+}
