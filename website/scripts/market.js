@@ -1,4 +1,27 @@
 (() => {
+  if ('scrollRestoration' in history) {
+    history.scrollRestoration = 'manual';
+  }
+  if (!window.location.hash || window.location.hash === '#top') {
+    const resetTop = () => {
+      if (!window.location.hash || window.location.hash === '#top') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+    };
+    resetTop();
+    window.addEventListener('pageshow', resetTop);
+    window.addEventListener('load', resetTop);
+  }
+  document.querySelectorAll('a[href="#top"]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      if (window.location.hash && history.replaceState) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    });
+  });
+
   const root = document.documentElement;
   const themeToggle = document.getElementById('themeToggle');
   const THEME_KEY = 'pi-plugins-spark-theme';

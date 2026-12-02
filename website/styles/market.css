@@ -55,6 +55,8 @@ body::-webkit-scrollbar,
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
+section[id] { scroll-margin-top: 84px; }
+main#top { scroll-margin-top: 0; }
 body {
   margin: 0;
   background: var(--bg);
@@ -1067,7 +1069,7 @@ html[data-theme="dark"] .mq-lime { color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .hero-burst, .hero-float-panel, .ai-orb, .marquee-track, .ds-ring, .loop-words i {
+  .hero-starburst, .hero-float-panel, .ai-orb, .marquee-track, .ds-ring, .loop-words i {
     animation: none !important;
   }
   [data-reveal] { opacity: 1; transform: none; transition: none; }

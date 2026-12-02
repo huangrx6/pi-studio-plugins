@@ -8,6 +8,10 @@
   <meta name="description" content="Pi Studio 官方插件市场：规范化开发流、全局任务看板、PARA 本地知识库与 Excalidraw 实时白板。沙箱隔离、统一亮暗主题、SHA-256 确定性封装。" />
   <link rel="icon" type="image/svg+xml" href="./assets/pi-mark.svg" />
   <link rel="stylesheet" href="./styles/market.css" />
+  <script>
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    if (!location.hash || location.hash === '#top') window.scrollTo(0, 0);
+  </script>
   <script defer src="./registry-data.js"></script>
   <script defer src="./scripts/market.js"></script>
 </head>
