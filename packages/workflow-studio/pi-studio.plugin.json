@@ -3,7 +3,7 @@
   "kind": "plugin",
   "id": "studio.workflow",
   "name": "规范化开发流",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "Pi Studio",
   "description": "独立的拖拽式规范化开发流程引擎：全局模板编排、节点输入输出门禁校验、人类拍板权隔离与 1-2-3 汇报视图，支持常规会话与临时会话轻量挂载。",
   "category": "productivity",

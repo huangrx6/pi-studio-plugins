@@ -18,6 +18,7 @@ import {
   Copy,
   GitBranch,
   Hand,
+  HelpCircle,
   LayoutGrid,
   Map as MapIcon,
   Maximize2,
@@ -41,6 +42,7 @@ import {
 import { CanvasContextMenu, type ContextMenuState } from './CanvasContextMenu';
 import { autoLayoutGraph, wouldCreateForwardCycle } from './layout';
 import { NodeInspectorDrawer } from './NodeInspectorDrawer';
+import { PiSelect } from './PiSelect';
 import { RejectEdge } from './RejectEdge';
 import { ShowcaseView } from './ShowcaseView';
 import type {
@@ -76,6 +78,7 @@ function WorkflowWorkspaceInner() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('canvas');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [draftTemplateId, setDraftTemplateId] = useState<string>('');
   const [draftGraph, setDraftGraph] = useState<WorkflowGraph | null>(null);
   const [draftRevision, setDraftRevision] = useState<number>(1);
   const [undoStack, setUndoStack] = useState<WorkflowGraph[]>([]);
@@ -83,18 +86,22 @@ function WorkflowWorkspaceInner() {
 
   const [selectedEditNodeKey, setSelectedEditNodeKey] = useState<string | null>(null);
   const [selectedRunNodeKey, setSelectedRunNodeKey] = useState<string | null>(null);
+  const [optimisticRun, setOptimisticRun] = useState<WorkflowRunDetail | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [toolMode, setToolMode] = useState<'select' | 'pan'>('select');
   const [showMiniMap, setShowMiniMap] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
 
-  const [openDropdown, setOpenDropdown] = useState<'left' | 'attach' | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<'left' | 'attach' | 'help' | null>(null);
   const [auditOpen, setAuditOpen] = useState(false);
   const [startModalOpen, setStartModalOpen] = useState(false);
+  const [startTemplateId, setStartTemplateId] = useState('');
   const [newRunTitle, setNewRunTitle] = useState('');
   const [newRunSummary, setNewRunSummary] = useState('');
   const [newRunTags, setNewRunTags] = useState('');
   const [newRunAttach, setNewRunAttach] = useState(true);
+  const [startingRun, setStartingRun] = useState(false);
+  const [startError, setStartError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
   const saveTimerRef = useRef<number | null>(null);
@@ -108,28 +115,86 @@ function WorkflowWorkspaceInner() {
 
   const templates = snapshot?.templates || [];
   const runs = snapshot?.runs || [];
-  const selectedRun: WorkflowRunDetail | null = snapshot?.selectedRun || null;
+  const selectedRun: WorkflowRunDetail | null = useMemo(() => {
+    const serverRun = snapshot?.selectedRun || null;
+    if (optimisticRun && (!serverRun || serverRun.id !== optimisticRun.id)) {
+      return optimisticRun;
+    }
+    return serverRun;
+  }, [snapshot?.selectedRun, optimisticRun]);
+
+  // Clear optimistic run once host snapshot reflects it
+  useEffect(() => {
+    if (optimisticRun && snapshot?.selectedRun?.id === optimisticRun.id) {
+      setOptimisticRun(null);
+    }
+  }, [optimisticRun, snapshot?.selectedRun]);
 
   const activeTemplate: WorkflowTemplate | null = useMemo(() => {
     if (!templates.length) return null;
     return templates.find((t) => t.id === selectedTemplateId) || templates[0];
   }, [templates, selectedTemplateId]);
 
-  // Sync draft graph when switching templates or receiving newer server revision
-  useEffect(() => {
-    if (!activeTemplate) return;
-    if (selectedTemplateId !== activeTemplate.id) {
-      setSelectedTemplateId(activeTemplate.id);
-      setDraftGraph(activeTemplate.graph);
-      setDraftRevision(activeTemplate.revision);
+  const loadTemplateIntoCanvas = useCallback(
+    (tpl: WorkflowTemplate) => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      setSelectedTemplateId(tpl.id);
+      setDraftTemplateId(tpl.id);
+      setDraftGraph(tpl.graph);
+      setDraftRevision(tpl.revision);
       setUndoStack([]);
       setRedoStack([]);
       setSelectedEditNodeKey(null);
+      window.setTimeout(() => {
+        try {
+          rf.fitView({ padding: 0.24, duration: 220 });
+        } catch {
+          /* ignore before mount */
+        }
+      }, 40);
+    },
+    [rf],
+  );
+
+  // Sync draft graph when switching templates or receiving newer server revision
+  useEffect(() => {
+    if (!activeTemplate) return;
+    if (draftTemplateId !== activeTemplate.id) {
+      loadTemplateIntoCanvas(activeTemplate);
     } else if (!draftGraph || activeTemplate.revision > draftRevision) {
       setDraftGraph(activeTemplate.graph);
       setDraftRevision(activeTemplate.revision);
     }
-  }, [activeTemplate, selectedTemplateId, draftGraph, draftRevision]);
+  }, [activeTemplate, draftTemplateId, draftGraph, draftRevision, loadTemplateIntoCanvas]);
+
+  const openStartRunModal = useCallback(
+    (preferredTpl?: WorkflowTemplate | null) => {
+      const tpl = preferredTpl || activeTemplate || templates[0] || null;
+      setStartTemplateId(tpl?.id || '');
+      setNewRunTitle(tpl ? `${tpl.name} · 新项目` : '新研发流程实例');
+      setNewRunSummary('');
+      setNewRunTags('');
+      setNewRunAttach(Boolean(snapshot?.conversationId));
+      setStartError('');
+      setStartModalOpen(true);
+    },
+    [activeTemplate, templates, snapshot?.conversationId],
+  );
+
+  useEffect(() => {
+    if (!startModalOpen && !openDropdown) return;
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        if (startModalOpen) setStartModalOpen(false);
+        else setOpenDropdown(null);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [startModalOpen, openDropdown]);
 
   // Auto-select active run node when entering run mode
   useEffect(() => {
@@ -521,29 +586,52 @@ function WorkflowWorkspaceInner() {
     [activeTab, draftGraph, commitGraphEdit, showToast],
   );
 
-  // Actions
-  async function handleStartRunSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!activeTemplate || !newRunTitle.trim()) return;
+  // Actions (sandbox-safe: never relies on <form onSubmit>)
+  async function handleStartRunSubmit() {
+    const tplId = startTemplateId || activeTemplate?.id || templates[0]?.id;
+    const cleanTitle = newRunTitle.trim();
+    if (!tplId) {
+      setStartError('当前没有可用模板，请先新建或选择一个模板。');
+      return;
+    }
+    if (!cleanTitle) {
+      setStartError('请填写流程实例标题。');
+      return;
+    }
+    setStartingRun(true);
+    setStartError('');
     try {
       const created = await invoke<WorkflowRunDetail>('startRun', {
-        templateRef: activeTemplate.id,
-        title: newRunTitle.trim(),
+        templateRef: tplId,
+        title: cleanTitle,
         summary: newRunSummary.trim(),
         tags: newRunTags.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean),
-        attach: newRunAttach,
+        attach: newRunAttach && Boolean(snapshot?.conversationId),
       });
       setStartModalOpen(false);
       setNewRunTitle('');
       setNewRunSummary('');
       setNewRunTags('');
+      setOptimisticRun(created);
       queryView({ selectedRunId: created.id });
-      setSelectedRunNodeKey(created.activeNodes[0]?.nodeKey || created.nodes[0]?.nodeKey || null);
+      const firstKey = created.activeNodes[0]?.nodeKey || created.nodes[0]?.nodeKey || null;
+      setSelectedRunNodeKey(firstKey);
       setActiveTab('runner');
-      showToast(`已发起实例 ${created.runCode}（已冻结模板 v${created.templateVersion} 快照）`);
+      window.setTimeout(() => {
+        try {
+          rf.fitView({ padding: 0.24, duration: 220 });
+        } catch {
+          /* ignore */
+        }
+      }, 60);
+      showToast(`已发起实例 ${created.runCode}（冻结模板 v${created.templateVersion} 快照）`);
       notifyHost(`已发起规范化开发流 ${created.runCode}`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '发起实例失败');
+      const msg = err instanceof Error ? err.message : '发起实例失败';
+      setStartError(msg);
+      showToast(msg);
+    } finally {
+      setStartingRun(false);
     }
   }
 
@@ -593,7 +681,7 @@ function WorkflowWorkspaceInner() {
           edges: [{ id: 'e-init-del', from: 'scope_init', to: 'final_delivery', type: 'next', label: '' }],
         },
       });
-      setSelectedTemplateId(created.id);
+      loadTemplateIntoCanvas(created);
       setOpenDropdown(null);
       showToast(`已新建模板「${created.name}」`);
     } catch (err) {
@@ -672,8 +760,9 @@ function WorkflowWorkspaceInner() {
                       type="button"
                       className={`wf-dropdown-item ${t.id === activeTemplate?.id ? 'active' : ''}`}
                       onClick={() => {
-                        setSelectedTemplateId(t.id);
+                        loadTemplateIntoCanvas(t);
                         setOpenDropdown(null);
+                        showToast(`已切换模板「${t.name}」`);
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -697,7 +786,7 @@ function WorkflowWorkspaceInner() {
                         style={{ flex: 1, height: 28 }}
                         onClick={async () => {
                           const dup = await invoke<WorkflowTemplate>('duplicateTemplate', { id: activeTemplate.id });
-                          setSelectedTemplateId(dup.id);
+                          loadTemplateIntoCanvas(dup);
                           setOpenDropdown(null);
                           showToast(`已复制为「${dup.name}」`);
                         }}
@@ -737,7 +826,7 @@ function WorkflowWorkspaceInner() {
                     type="button"
                     className="wf-btn wf-btn-primary"
                     style={{ height: 30 }}
-                    onClick={() => { setOpenDropdown(null); setStartModalOpen(true); }}
+                    onClick={() => { setOpenDropdown(null); openStartRunModal(); }}
                   >
                     <Plus size={13} /> 发起新流程实例
                   </button>
@@ -786,14 +875,48 @@ function WorkflowWorkspaceInner() {
                 type="button"
                 className="wf-btn wf-btn-primary"
                 style={{ boxShadow: 'var(--shadow-float)' }}
-                onClick={() => {
-                  setNewRunTitle(activeTemplate ? `${activeTemplate.name} · 新项目` : '');
-                  setStartModalOpen(true);
-                }}
+                onClick={() => openStartRunModal(activeTemplate)}
               >
                 <Play size={12} /> 发起实例
               </button>
             </>
+          )}
+
+          <button
+            type="button"
+            className={`wf-icon-btn wf-help-btn ${openDropdown === 'help' ? 'active' : ''}`}
+            title="使用指南"
+            aria-label="使用指南"
+            onClick={() => setOpenDropdown(openDropdown === 'help' ? null : 'help')}
+          >
+            <HelpCircle size={15} />
+          </button>
+
+          {openDropdown === 'help' && (
+            <div className="wf-dropdown-panel right wf-help-panel">
+              <div style={{ fontWeight: 600, fontSize: 12.5, padding: '2px 4px 6px' }}>3 步上手规范化开发流</div>
+              <div className="wf-help-step">
+                <span className="wf-step-num">1</span>
+                <div>
+                  <strong>选模板并编排门禁</strong>
+                  <p>左上角切换通用模板，点击节点可在右侧配置输出契约与人工拍板开关，双击画布可新增节点。</p>
+                </div>
+              </div>
+              <div className="wf-help-step">
+                <span className="wf-step-num">2</span>
+                <div>
+                  <strong>发起独立流程实例（WF-001）</strong>
+                  <p>点击右上角「发起实例」冻结当前模板快照，不强绑定代码仓库，可随时跨会话接续。</p>
+                </div>
+              </div>
+              <div className="wf-help-step">
+                <span className="wf-step-num">3</span>
+                <div>
+                  <strong>对话驱动 + 人工拍板 + 1-2-3 汇报</strong>
+                  <p>在任意对话挂载该实例（或直接点「在临时对话中推进」），AI 提交产物后由你在运行台亲自拍板放行，最终在「1-2-3 汇报」一键导出。</p>
+                </div>
+              </div>
+            </div>
           )}
 
           {openDropdown === 'attach' && (
@@ -854,15 +977,28 @@ function WorkflowWorkspaceInner() {
       {activeTab !== 'showcase' ? (
         <div className="wf-canvas-host">
           {activeTab === 'runner' && !selectedRun ? (
-            <div style={{ height: '100%', display: 'grid', placeItems: 'center' }}>
-              <div className="wf-showcase-card" style={{ maxWidth: 420, alignItems: 'center', textAlign: 'center' }}>
-                <strong style={{ fontSize: 15 }}>还没有运行中的流程实例</strong>
-                <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-                  先基于任意通用模板发起一个独立流程实例（WF-001），即可在常规会话或临时对话中启用门禁追踪与人工拍板。
+            <div className="wf-empty-stage">
+              <div className="wf-empty-card">
+                <div className="wf-empty-badge">
+                  <GitBranch size={16} />
                 </div>
-                <button type="button" className="wf-btn wf-btn-primary" onClick={() => setStartModalOpen(true)}>
-                  <Plus size={13} /> 立即发起流程实例
-                </button>
+                <strong style={{ fontSize: 15, color: 'var(--text-1)' }}>还没有运行中的流程实例</strong>
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.55 }}>
+                  规范化开发流分为「编排模板 → 发起实例 → 人工拍板」三步。先发起一个实例（如 WF-001），即可在任意对话里让 AI 按阶段交付并接受你的门禁验收。
+                </p>
+                <div className="wf-empty-steps">
+                  <div className="wf-empty-step"><span>1</span><span>选择模板发起 WF-001</span></div>
+                  <div className="wf-empty-step"><span>2</span><span>在对话中挂载或点「临时对话推进」</span></div>
+                  <div className="wf-empty-step"><span>3</span><span>审阅产物并点击「拍板通过」</span></div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                  <button type="button" className="wf-btn" onClick={() => setActiveTab('canvas')}>
+                    先看编排模板
+                  </button>
+                  <button type="button" className="wf-btn wf-btn-primary" onClick={() => openStartRunModal()}>
+                    <Play size={12} /> 立即发起流程实例
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -1088,55 +1224,137 @@ function WorkflowWorkspaceInner() {
         onValidateDag={() => handleValidateDag()}
       />
 
-      {/* Start New Run Modal */}
+      {/* Start New Run Dialog (Pi Studio settings-dialog aligned, sandbox-safe without <form>) */}
       {startModalOpen && (
-        <div className="wf-modal-scrim" onClick={() => setStartModalOpen(false)}>
-          <form className="wf-modal" onClick={(e) => e.stopPropagation()} onSubmit={handleStartRunSubmit}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <strong style={{ fontSize: 15 }}>发起独立流程实例</strong>
-              <button type="button" className="wf-icon-btn" onClick={() => setStartModalOpen(false)}><X size={15} /></button>
+        <div className="wf-modal-scrim" onClick={() => !startingRun && setStartModalOpen(false)}>
+          <div
+            className="wf-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="wf-start-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="wf-dialog-header">
+              <div>
+                <h2 id="wf-start-dialog-title">发起独立流程实例</h2>
+                <p>冻结选定模板快照并生成独立单号（WF-xxx），不强绑定代码仓库，随时跨会话挂载推进。</p>
+              </div>
+              <button
+                type="button"
+                className="wf-icon-btn"
+                aria-label="关闭"
+                disabled={startingRun}
+                onClick={() => setStartModalOpen(false)}
+              >
+                <X size={15} />
+              </button>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-2)' }}>
-              基于模板「<strong>{activeTemplate?.name}</strong> v{activeTemplate?.version}」创建并冻结快照，不强绑定任何代码仓库。
+
+            <div className="wf-dialog-body">
+              <div>
+                <div className="wf-section-label"><span>选用流程模板</span></div>
+                <PiSelect
+                  ariaLabel="选用流程模板"
+                  style={{ width: '100%' }}
+                  value={startTemplateId || activeTemplate?.id || ''}
+                  options={templates.map((t) => ({
+                    value: t.id,
+                    label: `${t.name} (v${t.version})`,
+                    description: `${t.nodeCount} 节点 · ${t.humanGateCount} 处人工拍板`,
+                  }))}
+                  onChange={(val) => {
+                    setStartTemplateId(val);
+                    const picked = templates.find((t) => t.id === val);
+                    if (picked && (!newRunTitle.trim() || newRunTitle.endsWith('· 新项目'))) {
+                      setNewRunTitle(`${picked.name} · 新项目`);
+                    }
+                  }}
+                />
+              </div>
+
+              <div>
+                <div className="wf-section-label"><span>实例标题（必填）</span></div>
+                <input
+                  className="wf-field"
+                  autoFocus
+                  value={newRunTitle}
+                  onChange={(e) => {
+                    setNewRunTitle(e.target.value);
+                    if (startError) setStartError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !startingRun) {
+                      e.preventDefault();
+                      handleStartRunSubmit();
+                    }
+                  }}
+                  placeholder="例如：订单中心重构 / 会员积分 V2 迭代"
+                />
+              </div>
+
+              <div>
+                <div className="wf-section-label"><span>一句话背景目标（可选）</span></div>
+                <textarea
+                  className="wf-field"
+                  value={newRunSummary}
+                  onChange={(e) => setNewRunSummary(e.target.value)}
+                  placeholder="将显示在 1-2-3 汇报视图页头…"
+                />
+              </div>
+
+              <div>
+                <div className="wf-section-label"><span>软标签（可选，空格或逗号分隔）</span></div>
+                <input
+                  className="wf-field"
+                  value={newRunTags}
+                  onChange={(e) => setNewRunTags(e.target.value)}
+                  placeholder="如：Q4重点, v1.0, 后端"
+                />
+              </div>
+
+              <div className="wf-dialog-switch-row">
+                <div>
+                  <div style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--text-1)' }}>
+                    自动挂载到当前对话（仅占 ≤180 Tokens）
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+                    {snapshot?.conversationId
+                      ? '开启后当前对话的 AI 会立即感知本流程的当前阶段与准出要求。'
+                      : '当前从左侧全局栏打开，暂无活动对话；发起后可点击「在临时对话中推进」或在任意会话里挂载。'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newRunAttach && Boolean(snapshot?.conversationId)}
+                  disabled={!snapshot?.conversationId}
+                  className={`wf-switch ${newRunAttach && snapshot?.conversationId ? 'is-on' : ''}`}
+                  onClick={() => setNewRunAttach((v) => !v)}
+                />
+              </div>
+
+              {startError && <div className="wf-dialog-error">{startError}</div>}
             </div>
-            <div>
-              <div className="wf-section-label"><span>实例标题（必填）</span></div>
-              <input
-                className="wf-field"
-                required
-                autoFocus
-                value={newRunTitle}
-                onChange={(e) => setNewRunTitle(e.target.value)}
-                placeholder="例如：订单中心重构 / 会员积分 V2 迭代"
-              />
+
+            <div className="wf-dialog-footer">
+              <button
+                type="button"
+                className="wf-dialog-outline"
+                disabled={startingRun}
+                onClick={() => setStartModalOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="wf-dialog-save"
+                disabled={startingRun || !newRunTitle.trim()}
+                onClick={handleStartRunSubmit}
+              >
+                {startingRun ? '正在发起…' : '立即发起实例'}
+              </button>
             </div>
-            <div>
-              <div className="wf-section-label"><span>一句话背景目标（可选）</span></div>
-              <textarea
-                className="wf-field"
-                value={newRunSummary}
-                onChange={(e) => setNewRunSummary(e.target.value)}
-                placeholder="将显示在 1-2-3 汇报视图页头…"
-              />
-            </div>
-            <div>
-              <div className="wf-section-label"><span>软标签（可选，空格或逗号分隔）</span></div>
-              <input
-                className="wf-field"
-                value={newRunTags}
-                onChange={(e) => setNewRunTags(e.target.value)}
-                placeholder="如：Q4重点, v1.0, 后端"
-              />
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, cursor: 'pointer' }}>
-              <input type="checkbox" checked={newRunAttach} onChange={(e) => setNewRunAttach(e.target.checked)} />
-              自动挂载到当前对话（仅占 ≤180 Tokens 上下文）
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-              <button type="button" className="wf-btn" onClick={() => setStartModalOpen(false)}>取消</button>
-              <button type="submit" className="wf-btn wf-btn-primary">立即发起实例</button>
-            </div>
-          </form>
+          </div>
         </div>
       )}
 

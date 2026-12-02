@@ -16,6 +16,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { PiSelect, type PiSelectOption } from './PiSelect';
 import type {
   ArtifactKind,
   ContractSlot,
@@ -26,6 +27,44 @@ import type {
   ShowcaseSection,
   WorkflowNodeDef,
 } from './types';
+
+const INPUT_KIND_OPTIONS: PiSelectOption[] = [
+  { value: 'upstream_artifact', label: '上游产物引用' },
+  { value: 'text', label: '文本输入' },
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'file_ref', label: '文件路径' },
+];
+
+const OUTPUT_KIND_OPTIONS: PiSelectOption[] = [
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'mermaid', label: 'Mermaid 图' },
+  { value: 'json_checklist', label: '能力清单' },
+  { value: 'file_ref', label: '文件/路径' },
+  { value: 'blob', label: '附件/截图' },
+  { value: 'text', label: '纯文本' },
+];
+
+const PHASE_OPTIONS: PiSelectOption[] = [
+  { value: 'plan', label: '规划定界 (plan)' },
+  { value: 'design', label: '设计建模 (design)' },
+  { value: 'build', label: '研发构建 (build)' },
+  { value: 'verify', label: '验证测试 (verify)' },
+  { value: 'release', label: '发布汇报 (release)' },
+];
+
+const TONE_OPTIONS: PiSelectOption[] = [
+  { value: 'ocean', label: '海蓝 (Ocean)' },
+  { value: 'teal', label: '青碧 (Teal)' },
+  { value: 'violet', label: '靛紫 (Violet)' },
+  { value: 'emerald', label: '翠绿 (Emerald)' },
+  { value: 'amber', label: '琥珀 (Amber)' },
+];
+
+const SHOWCASE_OPTIONS: PiSelectOption[] = [
+  { value: 'blueprint', label: '汇报：1. 蓝图架构' },
+  { value: 'features', label: '汇报：2. 功能边界' },
+  { value: 'progress', label: '汇报：3. 进度剧本' },
+];
 
 interface EditProps {
   mode: 'edit';
@@ -189,43 +228,45 @@ export function NodeInspectorDrawer(props: Props) {
                           value={inp.label}
                           onChange={(e) => updateSlot('inputs', idx, { label: e.target.value })}
                         />
-                        <select
-                          className="wf-field"
-                          style={{ minHeight: 28, width: 118, padding: '3px 6px' }}
+                        <PiSelect
+                          compact
+                          ariaLabel="输入类型"
+                          style={{ width: 118, flex: 'none' }}
                           value={inp.kind}
-                          onChange={(e) => updateSlot('inputs', idx, { kind: e.target.value as ArtifactKind })}
-                        >
-                          <option value="upstream_artifact">上游产物引用</option>
-                          <option value="text">文本输入</option>
-                          <option value="markdown">Markdown</option>
-                          <option value="file_ref">文件路径</option>
-                        </select>
+                          options={INPUT_KIND_OPTIONS}
+                          onChange={(val) => updateSlot('inputs', idx, { kind: val as ArtifactKind })}
+                        />
                         <button type="button" className="wf-icon-btn" onClick={() => removeSlot('inputs', idx)} title="移除">
                           <Trash2 size={13} />
                         </button>
                       </div>
                       {inp.kind === 'upstream_artifact' && otherNodes.length > 0 && (
                         <div style={{ display: 'flex', gap: 6 }}>
-                          <select
-                            className="wf-field"
-                            style={{ minHeight: 26, padding: '2px 6px', fontSize: 11 }}
+                          <PiSelect
+                            compact
+                            ariaLabel="选择上游节点"
+                            style={{ flex: 1 }}
                             value={inp.fromNodeKey || ''}
-                            onChange={(e) => {
-                              const target = otherNodes.find((n) => n.nodeKey === e.target.value);
+                            placeholder="选择上游节点"
+                            options={[
+                              { value: '', label: '选择上游节点' },
+                              ...otherNodes.map((n) => ({
+                                value: n.nodeKey,
+                                label: n.title,
+                                description: n.nodeKey,
+                              })),
+                            ]}
+                            onChange={(val) => {
+                              const target = otherNodes.find((n) => n.nodeKey === val);
                               updateSlot('inputs', idx, {
-                                fromNodeKey: e.target.value,
+                                fromNodeKey: val,
                                 fromSlotKey: target?.outputs[0]?.key || '',
                               });
                             }}
-                          >
-                            <option value="">选择上游节点</option>
-                            {otherNodes.map((n) => (
-                              <option key={n.nodeKey} value={n.nodeKey}>{n.title} ({n.nodeKey})</option>
-                            ))}
-                          </select>
+                          />
                           <input
                             className="wf-field wf-mono"
-                            style={{ minHeight: 26, width: 120, padding: '2px 6px', fontSize: 11 }}
+                            style={{ minHeight: 28, width: 120, padding: '2px 8px', fontSize: 11 }}
                             value={inp.fromSlotKey || ''}
                             placeholder="slotKey"
                             onChange={(e) => updateSlot('inputs', idx, { fromSlotKey: e.target.value })}
@@ -255,19 +296,14 @@ export function NodeInspectorDrawer(props: Props) {
                           value={out.label}
                           onChange={(e) => updateSlot('outputs', idx, { label: e.target.value })}
                         />
-                        <select
-                          className="wf-field"
-                          style={{ minHeight: 28, width: 112, padding: '3px 6px' }}
+                        <PiSelect
+                          compact
+                          ariaLabel="输出类型"
+                          style={{ width: 114, flex: 'none' }}
                           value={out.kind}
-                          onChange={(e) => updateSlot('outputs', idx, { kind: e.target.value as ArtifactKind })}
-                        >
-                          <option value="markdown">Markdown</option>
-                          <option value="mermaid">Mermaid 图</option>
-                          <option value="json_checklist">能力清单</option>
-                          <option value="file_ref">文件/路径</option>
-                          <option value="blob">附件/截图</option>
-                          <option value="text">纯文本</option>
-                        </select>
+                          options={OUTPUT_KIND_OPTIONS}
+                          onChange={(val) => updateSlot('outputs', idx, { kind: val as ArtifactKind })}
+                        />
                         <button type="button" className="wf-icon-btn" onClick={() => removeSlot('outputs', idx)} title="移除">
                           <Trash2 size={13} />
                         </button>
@@ -294,20 +330,25 @@ export function NodeInspectorDrawer(props: Props) {
           {editTab === 'gate' && (
             <>
               <div className="wf-mini-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 12.5 }}>人类拍板门禁（UI 独占审批权）</div>
                     <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
                       开启后，模型调用推进 API 仅可进入「待拍板」，必须由你在面板点击放行。
                     </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={node.gate.humanApproval === 'required'}
-                    onChange={(e) =>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={node.gate.humanApproval === 'required'}
+                    className={`wf-switch ${node.gate.humanApproval === 'required' ? 'is-on' : ''}`}
+                    onClick={() =>
                       onChangeNode({
                         ...node,
-                        gate: { ...node.gate, humanApproval: e.target.checked ? 'required' : 'auto' },
+                        gate: {
+                          ...node.gate,
+                          humanApproval: node.gate.humanApproval === 'required' ? 'auto' : 'required',
+                        },
                       })
                     }
                   />
@@ -315,18 +356,20 @@ export function NodeInspectorDrawer(props: Props) {
               </div>
 
               <div className="wf-mini-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 12.5 }}>允许人工跳过此节点</div>
                     <div style={{ fontSize: 11, color: 'var(--text-3)' }}>仅在特殊加急情况下由人工在运行台跳过并留痕。</div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={node.gate.allowSkip}
-                    onChange={(e) =>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={node.gate.allowSkip}
+                    className={`wf-switch ${node.gate.allowSkip ? 'is-on' : ''}`}
+                    onClick={() =>
                       onChangeNode({
                         ...node,
-                        gate: { ...node.gate, allowSkip: e.target.checked },
+                        gate: { ...node.gate, allowSkip: !node.gate.allowSkip },
                       })
                     }
                   />
@@ -336,31 +379,23 @@ export function NodeInspectorDrawer(props: Props) {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <div className="wf-section-label"><span>阶段分类</span></div>
-                  <select
-                    className="wf-field"
+                  <PiSelect
+                    ariaLabel="阶段分类"
+                    style={{ width: '100%' }}
                     value={node.phase}
-                    onChange={(e) => onChangeNode({ ...node, phase: e.target.value as NodePhase })}
-                  >
-                    <option value="plan">规划定界 (plan)</option>
-                    <option value="design">设计建模 (design)</option>
-                    <option value="build">研发构建 (build)</option>
-                    <option value="verify">验证测试 (verify)</option>
-                    <option value="release">发布汇报 (release)</option>
-                  </select>
+                    options={PHASE_OPTIONS}
+                    onChange={(val) => onChangeNode({ ...node, phase: val as NodePhase })}
+                  />
                 </div>
                 <div>
                   <div className="wf-section-label"><span>图标色系</span></div>
-                  <select
-                    className="wf-field"
+                  <PiSelect
+                    ariaLabel="图标色系"
+                    style={{ width: '100%' }}
                     value={node.iconTone}
-                    onChange={(e) => onChangeNode({ ...node, iconTone: e.target.value as IconTone })}
-                  >
-                    <option value="ocean">海蓝 (Ocean)</option>
-                    <option value="teal">青碧 (Teal)</option>
-                    <option value="violet">靛紫 (Violet)</option>
-                    <option value="emerald">翠绿 (Emerald)</option>
-                    <option value="amber">琥珀 (Amber)</option>
-                  </select>
+                    options={TONE_OPTIONS}
+                    onChange={(val) => onChangeNode({ ...node, iconTone: val as IconTone })}
+                  />
                 </div>
               </div>
 
@@ -415,16 +450,14 @@ export function NodeInspectorDrawer(props: Props) {
               <ShieldCheck size={12} />
               {node.gate.humanApproval === 'required' ? '人工拍板门禁已开启' : '机器自动校验放行'}
             </span>
-            <select
-              className="wf-field"
-              style={{ width: 136, minHeight: 28, padding: '2px 8px', fontSize: 11.5 }}
+            <PiSelect
+              compact
+              ariaLabel="1-2-3 汇报归属分区"
+              style={{ width: 146, flex: 'none' }}
               value={node.showcaseSection}
-              onChange={(e) => onChangeNode({ ...node, showcaseSection: e.target.value as ShowcaseSection })}
-            >
-              <option value="blueprint">汇报：1. 蓝图架构</option>
-              <option value="features">汇报：2. 功能边界</option>
-              <option value="progress">汇报：3. 进度剧本</option>
-            </select>
+              options={SHOWCASE_OPTIONS}
+              onChange={(val) => onChangeNode({ ...node, showcaseSection: val as ShowcaseSection })}
+            />
           </div>
         </div>
       </aside>
@@ -448,8 +481,7 @@ export function NodeInspectorDrawer(props: Props) {
     }
   }
 
-  async function submitManualSlot(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitManualSlot() {
     if (!editingSlot) return;
     setBusy(true);
     try {
@@ -676,9 +708,9 @@ export function NodeInspectorDrawer(props: Props) {
           </div>
         </div>
 
-        {/* Manual Submit Inline Form */}
+        {/* Manual Submit Inline Editor (sandbox-safe: no <form> submit) */}
         {editingSlot && (
-          <form className="wf-mini-card" style={{ borderColor: 'var(--accent-border)' }} onSubmit={submitManualSlot}>
+          <div className="wf-mini-card" style={{ borderColor: 'var(--accent-border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <strong style={{ fontSize: 12 }}>提交：{editingSlot.label} ({editingSlot.slotKey})</strong>
               <button type="button" className="wf-icon-btn" onClick={() => setEditingSlot(null)}><X size={13} /></button>
@@ -697,9 +729,11 @@ export function NodeInspectorDrawer(props: Props) {
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button type="button" className="wf-btn" onClick={() => setEditingSlot(null)}>取消</button>
-              <button type="submit" className="wf-btn wf-btn-primary" disabled={busy}>保存提交</button>
+              <button type="button" className="wf-btn wf-btn-primary" disabled={busy} onClick={submitManualSlot}>
+                {busy ? '提交中…' : '保存提交'}
+              </button>
             </div>
-          </form>
+          </div>
         )}
 
         {/* Recent Decision Audit */}
@@ -725,18 +759,22 @@ export function NodeInspectorDrawer(props: Props) {
             />
             {rejectCandidates.length > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-3)' }}>
-                <span>驳回目标：</span>
-                <select
-                  className="wf-field"
-                  style={{ minHeight: 26, padding: '2px 6px', fontSize: 11, flex: 1 }}
+                <span style={{ flex: 'none' }}>驳回目标：</span>
+                <PiSelect
+                  compact
+                  ariaLabel="选择驳回目标节点"
+                  style={{ flex: 1 }}
                   value={rejectTarget}
-                  onChange={(e) => setRejectTarget(e.target.value)}
-                >
-                  <option value="">默认退回本节点或上游</option>
-                  {rejectCandidates.map((c) => (
-                    <option key={c.nodeKey} value={c.nodeKey}>{c.title} ({c.nodeKey})</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: '默认退回本节点或上游' },
+                    ...rejectCandidates.map((c) => ({
+                      value: c.nodeKey,
+                      label: c.title,
+                      description: c.nodeKey,
+                    })),
+                  ]}
+                  onChange={setRejectTarget}
+                />
               </div>
             )}
             <div style={{ display: 'flex', gap: 8 }}>

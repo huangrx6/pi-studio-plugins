@@ -511,17 +511,378 @@ textarea.wf-field { resize: vertical; min-height: 70px; line-height: 1.5; }
 }
 .wf-mermaid-box svg { max-width: 100%; height: auto; }
 
-/* Modal */
+/* Pi Studio Native Select Control (1:1 aligned with task-board & shared/ui/Select) */
+.wf-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-floating, var(--surface-canvas));
+  color: var(--text-1);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.wf-select-trigger.is-compact {
+  height: 28px;
+  padding: 0 7px 0 9px;
+  font-size: 11.5px;
+}
+.wf-select-trigger:hover:not(:disabled) {
+  border-color: var(--border-hover, var(--border-strong));
+  background: var(--surface-hover);
+}
+.wf-select-trigger.is-open,
+.wf-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--focus-color, var(--accent));
+}
+.wf-select-value,
+.wf-select-placeholder {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-select-placeholder { color: var(--text-3); }
+.wf-select-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 140ms ease;
+}
+.wf-select-trigger.is-open .wf-select-chevron { transform: rotate(180deg); }
+
+.wf-select-menu {
+  z-index: 220;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-popover, var(--radius-control));
+  background: var(--overlay-surface, var(--surface-floating, var(--surface-chrome)));
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.wf-select-menu::-webkit-scrollbar { display: none; }
+.wf-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 6px 9px;
+  border-radius: var(--radius-inner);
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-1);
+  transition: background-color 100ms ease;
+}
+.wf-select-option:hover:not(:disabled),
+.wf-select-option:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+.wf-select-option.is-selected {
+  background: var(--accent-tint, var(--accent-soft));
+  font-weight: 500;
+}
+.wf-select-option-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.wf-select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-select-option-desc {
+  font-size: 10.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-select-check {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--accent);
+}
+
+/* Pi Studio Toggle Switch */
+.wf-switch {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--border-strong);
+  transition: background-color 140ms ease;
+}
+.wf-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--surface-canvas);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wf-switch.is-on {
+  background: var(--accent);
+}
+.wf-switch.is-on::after {
+  transform: translateX(15px);
+}
+
+/* Help Button & Guided Empty State */
+.wf-help-btn {
+  width: 32px;
+  height: 32px;
+  background: var(--surface-floating, var(--surface-chrome));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+}
+.wf-help-panel {
+  width: 336px !important;
+  padding: 10px !important;
+  gap: 8px !important;
+}
+.wf-help-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: var(--radius-control);
+  background: var(--tint-neutral);
+  border: 1px solid var(--divider);
+}
+.wf-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+.wf-help-step strong {
+  display: block;
+  font-size: 12px;
+  color: var(--text-1);
+}
+.wf-help-step p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+.wf-empty-stage {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-image: radial-gradient(var(--dot-color) 1.2px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+.wf-empty-card {
+  width: min(460px, 100%);
+  padding: 24px 26px;
+  border-radius: var(--radius-panel);
+  background: var(--surface-floating, var(--surface-chrome));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.wf-empty-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+.wf-empty-steps {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  margin-top: 2px;
+}
+.wf-empty-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: var(--radius-control);
+  background: var(--tint-neutral);
+  border: 1px solid var(--divider);
+  font-size: 12px;
+  color: var(--text-1);
+}
+.wf-empty-step > span:first-child {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface-canvas);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* Modal (Pi Studio settings-dialog.css aligned) */
 .wf-modal-scrim {
-  position: fixed; inset: 0; z-index: 100;
-  background: rgba(0, 0, 0, 0.36);
-  display: grid; place-items: center; padding: 20px;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--scrim, rgba(0, 0, 0, 0.44));
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.wf-dialog {
+  width: min(490px, 100%);
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dialog-surface, var(--surface-floating, var(--surface-chrome)));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog, var(--radius-panel));
+  box-shadow: var(--shadow-dialog, var(--shadow-deep));
+}
+.wf-dialog-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--divider);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wf-dialog-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.wf-dialog-header p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+.wf-dialog-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: none;
+}
+.wf-dialog-body::-webkit-scrollbar { display: none; }
+.wf-dialog-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--tint-neutral);
+  border: 1px solid var(--divider);
+}
+.wf-dialog-error {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--error-soft);
+  border: 1px solid var(--error-border);
+  color: var(--error);
+  font-size: 12px;
+}
+.wf-dialog-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.wf-dialog-outline {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+.wf-dialog-outline:hover:not(:disabled) {
+  border-color: var(--border-hover, var(--border-strong));
+  background: var(--surface-hover);
+  color: var(--text-1);
+}
+.wf-dialog-save {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--text-1);
+  background: var(--text-1);
+  color: var(--surface-canvas);
+  font-size: 12px;
+  font-weight: 500;
+  transition: opacity 110ms ease;
+}
+.wf-dialog-save:hover:not(:disabled) { opacity: 0.88; }
+.wf-dialog-save:disabled {
+  border-color: var(--divider);
+  background: var(--surface-raised);
+  color: var(--disabled-text, var(--text-3));
+  opacity: 1;
 }
 .wf-modal {
   width: min(460px, 100%); padding: 18px 20px;
-  background: var(--surface-floating, var(--surface-chrome));
-  border: 1px solid var(--border); border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-deep); display: flex; flex-direction: column; gap: 14px;
+  background: var(--dialog-surface, var(--surface-floating, var(--surface-chrome)));
+  border: 1px solid var(--border); border-radius: var(--radius-dialog, var(--radius-panel));
+  box-shadow: var(--shadow-dialog, var(--shadow-deep)); display: flex; flex-direction: column; gap: 14px;
 }
 .wf-modal-lg { width: min(880px, 94vw); max-height: 86vh; overflow: auto; }
 
