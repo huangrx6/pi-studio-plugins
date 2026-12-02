@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": "dag-engine.mjs",
+      "sha256": "9f1b309abbbcb1e9ee285d11da6042514a8a082d877d457c93456d795b8903b0",
+      "size": 12702
+    },
+    {
+      "path": "extension.mjs",
+      "sha256": "c5295601e4ed1278043957464c6bda97729cc1d19815a8672f2115e733260168",
+      "size": 18533
+    },
+    {
+      "path": "gate-validator.mjs",
+      "sha256": "bf49af19221857ed1b470ccfea5ee3bd5669d62bcd3c4aa557d0fc491a3eb03a",
+      "size": 8814
+    },
+    {
+      "path": "pi-studio.extension.json",
+      "sha256": "e7aba6e1ba77788ffdade8c05a9afbc075f0c137c2d02885eab491bc513d14d4",
+      "size": 3372
+    },
+    {
+      "path": "presets.mjs",
+      "sha256": "73c843f1720eaef120fce093abb44d7f21533a26769f5955313bde93df46270b",
+      "size": 13986
+    },
+    {
+      "path": "section-projector.mjs",
+      "sha256": "a53c6a9307ff621f4bbd174486cd72ebd3ecbada26bc933a556765030a10e2ed",
+      "size": 3504
+    },
+    {
+      "path": "store.mjs",
+      "sha256": "5f082fd0c9dac9d0462072aacbbbb802ba27d1e37add3bacf61a28c29e4a5186",
+      "size": 53679
+    },
+    {
+      "path": "ui/assets/index-BMgcR5QA.js",
+      "sha256": "e5bbbaa179beff6d148a9494c1f39615317d019fe9b61d1a4211650bf65ca2ee",
+      "size": 983916
+    },
+    {
+      "path": "ui/assets/index-BzJmh-gP.css",
+      "sha256": "299645fdcc8b8470af2a3a5a4db519b31d31c49381a4e1b5330cad385608ec42",
+      "size": 33957
+    },
+    {
+      "path": "ui/index.html",
+      "sha256": "68dd256d89b7e2c4453c9dad34d3b4f8bc2a2309f71a5a26c98a01645b2b3d5c",
+      "size": 401
+    }
+  ]
+}

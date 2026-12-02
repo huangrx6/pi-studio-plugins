@@ -19,6 +19,7 @@ const DIST_DIR = path.join(SITE_DIR, 'dist');
 const ICONS_DIR = path.join(SITE_DIR, 'icons');
 const PREVIEWS_SRC_DIR = path.join(ROOT, 'previews');
 const PREVIEWS_SITE_DIR = path.join(SITE_DIR, 'previews');
+const WEBSITE_SRC_DIR = path.join(ROOT, 'website');
 
 const ZIP_LOCAL_FILE = 0x04034b50;
 const ZIP_CENTRAL_DIRECTORY = 0x02014b50;
@@ -422,10 +423,17 @@ function main() {
   };
 
   fs.writeFileSync(path.join(SITE_DIR, 'registry.json'), `${JSON.stringify(remoteRegistry, null, 2)}\n`, 'utf8');
-  fs.writeFileSync(path.join(SITE_DIR, 'index.html'), renderIndexHtml(remoteRegistry), 'utf8');
+  const registryDataJs = `window.__PI_PLUGINS_REGISTRY__ = ${JSON.stringify(remoteRegistry)};\n`;
+  fs.writeFileSync(path.join(SITE_DIR, 'registry-data.js'), registryDataJs, 'utf8');
+  if (fs.existsSync(WEBSITE_SRC_DIR)) {
+    fs.writeFileSync(path.join(WEBSITE_SRC_DIR, 'registry-data.js'), registryDataJs, 'utf8');
+    fs.cpSync(WEBSITE_SRC_DIR, SITE_DIR, { recursive: true });
+  } else {
+    fs.writeFileSync(path.join(SITE_DIR, 'index.html'), renderIndexHtml(remoteRegistry), 'utf8');
+  }
   fs.writeFileSync(path.join(SITE_DIR, '.nojekyll'), '', 'utf8');
   fs.writeFileSync(path.join(ROOT, 'registry.json'), `${JSON.stringify(localRegistry, null, 2)}\n`, 'utf8');
-  console.log(`Wrote site/registry.json (${remotePlugins.length} plugins) and root registry.json`);
+  console.log(`Wrote site/registry.json (${remotePlugins.length} plugins), website assets, and root registry.json`);
 }
 
 main();

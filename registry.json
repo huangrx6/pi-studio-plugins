@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-02T16:03:36.333Z",
+  "updatedAt": "2026-12-02T17:06:56.663Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -200,7 +200,7 @@
         {
           "version": "2.1.8",
           "packagePath": "packages/task-board",
-          "sha256": "444a4f68ec96d450d050351cdb047688cea29ac80f3c3fa2f130939a40f57a07",
+          "sha256": "7d4856c83e4277c980fdc7b8b42f7b43def3f018874899bc14c9f1d7b0f3866f",
           "publishedAt": "2026-12-02T00:00:00.000Z"
         }
       ]
@@ -303,8 +303,136 @@
         {
           "version": "1.4.3",
           "packagePath": "packages/notes-library",
-          "sha256": "03ba11fbe82b684e05b532d97b957c6abb3c47f12dc97bcf089a617ba0c97a67",
+          "sha256": "a50ca8ed9e01ea69f2adcaf9a43ddef73df97d06306a27c0f2e51092f4351437",
           "publishedAt": "2026-12-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "studio.workflow",
+      "name": "规范化开发流",
+      "publisher": "Pi Studio",
+      "summary": "拖拽编排规范化开发流，门禁把关与一键 1-2-3 汇报。",
+      "description": "独立的可视化规范化开发流程引擎：支持 Dify 风格拖拽式流程编排、节点输入输出校验、人类拍板门禁隔离、任意常规/临时会话轻量挂载（≤180 Tokens）以及自动聚合的 1-2-3 领导汇报视图与离线 HTML 导出。",
+      "category": "productivity",
+      "repository": "https://github.com/huangrx6/pi-studio-plugins",
+      "keywords": [
+        "流程",
+        "工作流",
+        "门禁",
+        "蓝图",
+        "架构",
+        "汇报",
+        "workflow",
+        "dag",
+        "dify"
+      ],
+      "media": {
+        "cover": {
+          "dark": "previews/workflow-studio-cover-dark.webp",
+          "light": "previews/workflow-studio-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/workflow-studio-preview-dark.webp",
+          "light": "previews/workflow-studio-preview-light.webp"
+        },
+        "alt": "点阵无限画布上的四节点开发流程与驳回返工弧线、悬浮人工拍板审阅抽屉与底部画布控制栏",
+        "example": "用新项目 0-1 标准流帮我发起一个规范化开发流程，先锁定本期边界。"
+      },
+      "provides": {
+        "skills": [
+          "workflow-driver"
+        ],
+        "skillDetails": [
+          {
+            "path": "skills/workflow-driver",
+            "name": "workflow-driver",
+            "description": "配合「规范化开发流（studio.workflow）」插件驱动项目从立项定界、UI原型、架构建模到切片研发与 1-2-3 领导汇报的标准协作规范。当用户要求初始化开发流程、挂载已有流程（如 WF-001）、按节点推进项目或生成 1-2-3 项目汇报时使用。"
+          }
+        ],
+        "extension": true,
+        "extensionDetails": {
+          "path": "extension",
+          "id": "studio.workflow",
+          "name": "规范化开发流",
+          "description": "独立的拖拽式规范化开发流程引擎：全局流程模板编排、节点输入输出门禁校验、人类拍板权隔离与 1-2-3 汇报视图，支持任意常规会话与临时会话轻量挂载。",
+          "tools": [
+            "workflow_list_templates",
+            "workflow_list_runs",
+            "workflow_start_run",
+            "workflow_attach_run",
+            "workflow_get_state",
+            "workflow_submit_artifact",
+            "workflow_advance_node",
+            "workflow_get_overview"
+          ],
+          "toolDetails": [
+            {
+              "name": "workflow_list_templates",
+              "description": "列出所有可用的全局规范化开发流程模板及节点概览。"
+            },
+            {
+              "name": "workflow_list_runs",
+              "description": "查询进行中、阻塞或已完成的独立流程实例（WF-xxx），支持跨会话找回。"
+            },
+            {
+              "name": "workflow_start_run",
+              "description": "按指定模板初始化一个新的流程实例（冻结模板快照），并可选挂载到当前对话。"
+            },
+            {
+              "name": "workflow_attach_run",
+              "description": "将指定流程实例挂载到当前对话（或传 null 卸载），未挂载对话零 Token 注入。"
+            },
+            {
+              "name": "workflow_get_state",
+              "description": "获取流程当前活跃节点的目标、输入要求、输出契约、校验规则与缺失项。"
+            },
+            {
+              "name": "workflow_submit_artifact",
+              "description": "向当前活跃节点提交输入或输出产物，并返回实时声明式校验结果。"
+            },
+            {
+              "name": "workflow_advance_node",
+              "description": "校验当前节点准出门禁并尝试流转至下一节点；缺项或待人工拍板时自动拦截。"
+            },
+            {
+              "name": "workflow_get_overview",
+              "description": "一键汇总流程实例的 1-2-3 全景成果，用于跨会话续接或面向领导汇报。"
+            }
+          ],
+          "panels": [
+            {
+              "id": "studio",
+              "title": "开发流程",
+              "description": "拖拽编排通用开发流、审阅节点产物并人工拍板、查看 1-2-3 汇报大屏。",
+              "slot": "tool.view",
+              "scope": "global"
+            },
+            {
+              "id": "workflow-chip",
+              "title": "当前流程",
+              "description": "显示当前对话挂载的开发流程节点与门禁状态。",
+              "slot": "",
+              "scope": ""
+            }
+          ],
+          "commands": [
+            {
+              "id": "workflow",
+              "title": "打开规范化开发流",
+              "description": "在全局工具面板打开拖拽流程编排与门禁看板。",
+              "placement": "composer"
+            }
+          ]
+        }
+      },
+      "icon": "assets/icon.png",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "packagePath": "packages/workflow-studio",
+          "sha256": "11bd54b6a75bb8ccf8919016e7c3a73388c83afb67e8660874588db1988edb5d",
+          "publishedAt": "2026-12-03T00:00:00.000Z"
         }
       ]
     }

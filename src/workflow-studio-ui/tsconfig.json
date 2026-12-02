@@ -9,6 +9,15 @@
     "skipLibCheck": true,
     "allowJs": true,
     "esModuleInterop": true,
+    "baseUrl": ".",
+    "paths": {
+      "react": ["../../../pi-studio/node_modules/@types/react"],
+      "react/*": ["../../../pi-studio/node_modules/@types/react/*"],
+      "react-dom": ["../../../pi-studio/node_modules/@types/react-dom"],
+      "react-dom/*": ["../../../pi-studio/node_modules/@types/react-dom/*"],
+      "*": ["../../node_modules/*", "../../../pi-studio/node_modules/*"]
+    },
+    "typeRoots": ["../../node_modules/@types", "../../../pi-studio/node_modules/@types"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["./*.ts", "./*.tsx", "../shared/view-theme.mjs"]

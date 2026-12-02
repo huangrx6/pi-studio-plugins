@@ -1,5 +1,3 @@
-@import '@xyflow/react/dist/style.css';
-
 /* 100% aligned with Pi Studio view-theme.mjs tokens & 4/6/8/12/16/999px geometry ladder */
 :root {
   color-scheme: light;

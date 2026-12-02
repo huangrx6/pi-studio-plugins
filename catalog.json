@@ -59,6 +59,25 @@
         "alt": "三栏知识库界面：左侧文档目录树、中间正文与代码块阅读区、右侧本页大纲",
         "example": "在知识库中查找关于推理模型的笔记。"
       }
+    },
+    "studio.workflow": {
+      "packageDir": "packages/workflow-studio",
+      "summary": "拖拽编排规范化开发流，门禁把关与一键 1-2-3 汇报。",
+      "description": "独立的可视化规范化开发流程引擎：支持 Dify 风格拖拽式流程编排、节点输入输出校验、人类拍板门禁隔离、任意常规/临时会话轻量挂载（≤180 Tokens）以及自动聚合的 1-2-3 领导汇报视图与离线 HTML 导出。",
+      "keywords": ["流程", "工作流", "门禁", "蓝图", "架构", "汇报", "workflow", "dag", "dify"],
+      "publishedAt": "2026-12-03T00:00:00.000Z",
+      "media": {
+        "cover": {
+          "dark": "previews/workflow-studio-cover-dark.webp",
+          "light": "previews/workflow-studio-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/workflow-studio-preview-dark.webp",
+          "light": "previews/workflow-studio-preview-light.webp"
+        },
+        "alt": "点阵无限画布上的四节点开发流程与驳回返工弧线、悬浮人工拍板审阅抽屉与底部画布控制栏",
+        "example": "用新项目 0-1 标准流帮我发起一个规范化开发流程，先锁定本期边界。"
+      }
     }
   }
 }

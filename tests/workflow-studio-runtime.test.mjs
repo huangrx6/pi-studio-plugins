@@ -17,7 +17,7 @@ test('M2: extension manifest tools match runtime 1:1 and never expose human deci
   const dir = makeTempDir();
   const manifest = JSON.parse(
     readFileSync(
-      path.resolve('/Users/huangrx6/Documents/workspace/project-personal/pi-studio-plugins/packages/workflow-studio/extension/pi-studio.extension.json'),
+      new URL('../packages/workflow-studio/extension/pi-studio.extension.json', import.meta.url),
       'utf8',
     ),
   );

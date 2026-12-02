@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#0c0e0d">
+  <style>
+    @media (prefers-color-scheme: dark) { :root { fill: #f2f5f3; } }
+  </style>
+  <path id="body" d="M.25 10.25H55.5V15.75H45.5V53.75H40V15.75H17.25V53.75H11.75V15.75H.25Z"/>
+  <rect id="cursor" x="57" y="47" width="6.75" height="6.75" fill="#00896b"/>
+</svg>

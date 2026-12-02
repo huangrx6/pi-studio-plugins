@@ -24,13 +24,13 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Build registry & ZIP packages
         run: node scripts/build-registry.mjs
 
-      - name: Validate plugins
-        run: node scripts/test-plugins.mjs
+      - name: Validate plugins & run test suite
+        run: npm test
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
