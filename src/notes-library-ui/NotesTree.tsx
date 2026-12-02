@@ -3,7 +3,7 @@ import {
   Archive, ChevronRight, CircleHelp, Code2, Compass, FileSpreadsheet, FileText, FileType2, Folder, FolderKanban,
   FolderOpen, Image, Inbox, LibraryBig, Plus, Presentation, Search as SearchIcon, Settings2, X,
 } from 'lucide-react';
-import libraryIcon from '../../../assets/official-plugins/packages/notes-library/assets/icon.png';
+import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import { label, type Entry, type Search, type Section, type Tree } from './bridge';
 import { ResizableSidebar } from './ResizableOutline';
 import { IconButton } from './Toolbar';

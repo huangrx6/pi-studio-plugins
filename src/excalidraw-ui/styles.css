@@ -1,5 +1,5 @@
-@import '../../../web/src/styles/typography.css';
-@import '../../../web/src/styles/icon-sizes.css';
+@import '../shared/typography.css';
+@import '../shared/icon-sizes.css';
 
 :root {
   color-scheme: light dark;

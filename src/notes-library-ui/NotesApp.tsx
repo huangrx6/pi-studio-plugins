@@ -3,7 +3,7 @@ import {
   BookOpen, Check, Code2, Columns2, Copy, ExternalLink, FileText, Folder, FolderOpen,
   ListTree, PanelLeft, RefreshCw, Save as SaveIcon, Sparkles, X,
 } from 'lucide-react';
-import libraryIcon from '../../../assets/official-plugins/packages/notes-library/assets/icon.png';
+import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
   askAboutNote, label, message, notePath, request, retry, useBridge,
   type Entry, type Library, type Note, type Save, type Search, type Section, type Tree,

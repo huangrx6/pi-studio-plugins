@@ -9,7 +9,7 @@ import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import { CanvasPlayback, type PlaybackTiming } from './CanvasPlayback';
-import { applyStudioTheme } from '../../../sdk/extensions/view-theme.mjs';
+import { applyStudioTheme } from '../shared/view-theme.mjs';
 
 const PROTOCOL = 'pi-studio:ext-view:v1';
 const THEME_KEY = 'pi-studio.excalidraw.theme';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { applyStudioTheme } from '../../../sdk/extensions/view-theme.mjs';
+import { applyStudioTheme } from '../shared/view-theme.mjs';
 import type { Appearance, Scheme } from './appearance';
 
 export type Kind = 'folder' | 'markdown' | 'html' | 'image' | 'pdf' | 'spreadsheet' | 'docx' | 'pptx';

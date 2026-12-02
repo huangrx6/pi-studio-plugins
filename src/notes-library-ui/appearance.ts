@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import spec from '../../../assets/official-plugins/packages/notes-library/extension/appearance.json';
+import spec from '../../packages/notes-library/extension/appearance.json';
 
 export type Scheme = 'light' | 'dark';
 export type Appearance = { theme: string; outlineWidth: number };

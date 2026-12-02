@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "id": "studio.workflow",
+  "name": "规范化开发流",
+  "version": "1.0.0",
+  "author": "Pi Studio",
+  "publisher": "Pi Studio",
+  "license": "MIT",
+  "engines": { "piStudio": ">=0.0.13" },
+  "description": "独立的拖拽式规范化开发流程引擎：全局流程模板编排、节点输入输出门禁校验、人类拍板权隔离与 1-2-3 汇报视图，支持任意常规会话与临时会话轻量挂载。",
+  "permissions": ["agent.tools", "agent.sections", "ui.panels", "ui.data", "ui.commands"],
+  "runtime": { "durableEntry": "extension.mjs" },
+  "contributes": {
+    "tools": [
+      { "name": "workflow_list_templates", "description": "列出所有可用的全局规范化开发流程模板及节点概览。" },
+      { "name": "workflow_list_runs", "description": "查询进行中、阻塞或已完成的独立流程实例（WF-xxx），支持跨会话找回。" },
+      { "name": "workflow_start_run", "description": "按指定模板初始化一个新的流程实例（冻结模板快照），并可选挂载到当前对话。" },
+      { "name": "workflow_attach_run", "description": "将指定流程实例挂载到当前对话（或传 null 卸载），未挂载对话零 Token 注入。" },
+      { "name": "workflow_get_state", "description": "获取流程当前活跃节点的目标、输入要求、输出契约、校验规则与缺失项。" },
+      { "name": "workflow_submit_artifact", "description": "向当前活跃节点提交输入或输出产物，并返回实时声明式校验结果。" },
+      { "name": "workflow_advance_node", "description": "校验当前节点准出门禁并尝试流转至下一节点；缺项或待人工拍板时自动拦截。" },
+      { "name": "workflow_get_overview", "description": "一键汇总流程实例的 1-2-3 全景成果，用于跨会话续接或面向领导汇报。" }
+    ],
+    "panels": [
+      {
+        "id": "studio",
+        "title": "开发流程",
+        "description": "拖拽编排通用开发流、审阅节点产物并人工拍板、查看 1-2-3 汇报大屏。",
+        "slot": "tool.view",
+        "icon": "layers",
+        "color": "accent",
+        "view": {
+          "entry": "ui/index.html",
+          "sourceId": "workflow-data",
+          "scope": "global"
+        }
+      },
+      {
+        "id": "workflow-chip",
+        "title": "当前流程",
+        "description": "显示当前对话挂载的开发流程节点与门禁状态。",
+        "slots": ["status.chip", "composer.below"],
+        "icon": "layers",
+        "color": "accent",
+        "size": "compact",
+        "priority": 25,
+        "details": "studio",
+        "content": [
+          {
+            "kind": "dataView",
+            "sourceId": "user:studio.workflow/workflow-chip-data",
+            "fallback": [{ "kind": "text", "text": "流程：未挂载" }]
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "workflow",
+        "title": "打开规范化开发流",
+        "description": "在全局工具面板打开拖拽流程编排与门禁看板。",
+        "placement": "composer",
+        "action": { "kind": "openPanel", "panelId": "studio" }
+      }
+    ],
+    "dataSources": [
+      { "id": "workflow-data", "title": "规范化开发流主数据" },
+      { "id": "workflow-chip-data", "title": "当前会话流程摘要" }
+    ]
+  }
+}
