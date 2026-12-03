@@ -14,6 +14,7 @@ import type { Scheme } from './appearance';
 import { fields, readingStats, type Heading } from './Reader';
 import { splitFrontmatter } from './markdown-blocks';
 import {
+  createTyporaActiveSyntax,
   createTyporaCodeBlock,
   createTyporaImage,
   createTyporaInlineMath,
@@ -264,6 +265,7 @@ export function LiveMarkdownEditor({
     }),
     createTyporaCodeBlock(renderContextRef),
     createTyporaInlineMath(),
+    createTyporaActiveSyntax(),
     TaskList,
     TaskItem.configure({ nested: true }),
     TableKit.configure({

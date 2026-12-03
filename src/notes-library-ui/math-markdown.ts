@@ -15,7 +15,101 @@ export type InlineMathEndMatch = InlineMathMatch & {
   start: number;
 };
 
-const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const QUOTE_PREFIX_RE = /^([ \t]*(?:>[ \t]?)+)/;
+const LIST_MARKER_RE = /^(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const FENCE_MARKER_RE = /^(`{3,}|~{3,})(.*)$/;
+const MATH_FENCE_INFO_RE = /^[ \t]*(?:math|latex|katex)[ \t]*$/i;
+
+type PrefixInfo = {
+  quotePrefix: string;
+  quoteDepth: number;
+  indent: string;
+  indentWidth: number;
+  fullPrefix: string;
+  rest: string;
+};
+
+function indentWidthOf(ws: string): number {
+  let width = 0;
+  for (const ch of ws) width += ch === '\t' ? 4 : 1;
+  return width;
+}
+
+function parseLinePrefix(line: string): PrefixInfo {
+  const quoteMatch = QUOTE_PREFIX_RE.exec(line);
+  const quotePrefix = quoteMatch ? quoteMatch[1] : '';
+  const quoteDepth = quotePrefix ? (quotePrefix.match(/>/g)?.length ?? 0) : 0;
+  const afterQuote = quotePrefix ? line.slice(quotePrefix.length) : line;
+  const indentMatch = /^([ \t]*)(.*)$/.exec(afterQuote);
+  const indent = indentMatch ? indentMatch[1] : '';
+  const rest = indentMatch ? indentMatch[2] : afterQuote;
+  return {
+    quotePrefix,
+    quoteDepth,
+    indent,
+    indentWidth: indentWidthOf(indent),
+    fullPrefix: quotePrefix + indent,
+    rest,
+  };
+}
+
+function stripQuoteDepth(line: string, quoteDepth: number): { matched: boolean; rest: string } {
+  if (quoteDepth === 0) return { matched: true, rest: line };
+  let rest = line;
+  for (let d = 0; d < quoteDepth; d += 1) {
+    const m = /^[ \t]*>[ \t]?/.exec(rest);
+    if (!m) return { matched: false, rest: line };
+    rest = rest.slice(m[0].length);
+  }
+  return { matched: true, rest };
+}
+
+function matchFenceOpener(rest: string): { char: string; len: number; info: string } | null {
+  const m = FENCE_MARKER_RE.exec(rest);
+  if (!m) return null;
+  const marker = m[1];
+  const info = m[2];
+  // CommonMark: backtick fence info strings cannot contain backticks (prevents inline ```code```)
+  if (marker[0] === '`' && info.includes('`')) return null;
+  return { char: marker[0], len: marker.length, info };
+}
+
+function isFenceCloser(rest: string, fenceChar: string, fenceLen: number): boolean {
+  if (!rest.startsWith(fenceChar)) return false;
+  let count = 0;
+  while (count < rest.length && rest[count] === fenceChar) count += 1;
+  if (count < fenceLen) return false;
+  return /^[ \t]*$/.test(rest.slice(count));
+}
+
+function dedentBodyLines(lines: string[]): string[] {
+  const cleaned = trimBlankOuterLines(lines);
+  let minSpaces = Infinity;
+  for (const line of cleaned) {
+    if (line.trim() === '') continue;
+    const expanded = line.replace(/\t/g, '  ');
+    const leading = expanded.length - expanded.trimStart().length;
+    if (leading < minSpaces) minSpaces = leading;
+  }
+  if (!Number.isFinite(minSpaces) || minSpaces <= 0) return cleaned;
+  return cleaned.map((line) => {
+    if (line.trim() === '') return '';
+    let removed = 0;
+    let idx = 0;
+    while (idx < line.length && removed < minSpaces) {
+      if (line[idx] === ' ') {
+        removed += 1;
+        idx += 1;
+      } else if (line[idx] === '\t') {
+        removed += 2;
+        idx += 1;
+      } else {
+        break;
+      }
+    }
+    return line.slice(idx);
+  });
+}
 
 export function isEscapedAt(text: string, index: number): boolean {
   let backslashes = 0;
@@ -51,12 +145,15 @@ function trimBlankOuterLines(lines: string[]): string[] {
 }
 
 /**
- * Normalize standalone display-math blocks (outside code fences):
+ * Normalize standalone display-math blocks (outside code fences), including
+ * blocks nested inside ordered/unordered lists (any indentation depth) and
+ * blockquotes (`> `):
  * - Single-line: `$$f_s \ge 2 \times f_{\max}$$`
  * - Multi-line with standalone delimiters: `$$\n...\n$$` (even with blank lines inside)
  * - Multi-line with content on opening/closing delimiter lines: `$$a +\nb$$`
  *
- * When `target === 'editor'`, emits fenced ```` ```math ```` blocks for TipTap.
+ * When `target === 'editor'`, emits fenced ```` ```math ```` blocks for TipTap
+ * with matching container prefixes on every line so list/blockquote fences never break.
  * When `target === 'reader'`, emits canonical multi-line `$$\n...\n$$` blocks so
  * `remark-math` renders standalone single-line `$$...$$` as centered display math.
  */
@@ -66,49 +163,82 @@ function normalizeDisplayMath(markdown: string, target: 'editor' | 'reader'): st
   let inFence = false;
   let fenceChar = '';
   let fenceLen = 0;
+  let fenceQuoteDepth = 0;
+  const inListAtQuoteDepth = new Set<number>();
 
-  const emitBlock = (indent: string, bodyLines: string[]) => {
-    const cleaned = trimBlankOuterLines(bodyLines);
+  const updateListContext = (info: PrefixInfo) => {
+    if (info.rest.length === 0) return;
+    for (const depth of inListAtQuoteDepth) {
+      if (depth > info.quoteDepth) inListAtQuoteDepth.delete(depth);
+    }
+    if (LIST_MARKER_RE.test(info.rest) && (info.indentWidth <= 3 || inListAtQuoteDepth.has(info.quoteDepth))) {
+      inListAtQuoteDepth.add(info.quoteDepth);
+    } else if (info.indentWidth === 0) {
+      inListAtQuoteDepth.delete(info.quoteDepth);
+    }
+  };
+
+  const emitBlock = (prefix: PrefixInfo, bodyLines: string[]) => {
+    const cleaned = dedentBodyLines(bodyLines);
+    const blankLine = prefix.quotePrefix ? prefix.quotePrefix.trimEnd() : '';
     if (target === 'editor') {
-      out.push(`${indent}\`\`\`math`);
-      for (const bodyLine of cleaned) out.push(bodyLine);
-      out.push(`${indent}\`\`\``);
+      out.push(`${prefix.fullPrefix}\`\`\`math`);
+      for (const bodyLine of cleaned) {
+        out.push(bodyLine.length > 0 ? `${prefix.fullPrefix}${bodyLine}` : blankLine);
+      }
+      out.push(`${prefix.fullPrefix}\`\`\``);
     } else {
-      out.push(`${indent}$$`);
-      for (const bodyLine of cleaned) out.push(bodyLine);
-      out.push(`${indent}$$`);
+      out.push(`${prefix.fullPrefix}$$`);
+      for (const bodyLine of cleaned) {
+        out.push(bodyLine.length > 0 ? `${prefix.fullPrefix}${bodyLine}` : blankLine);
+      }
+      out.push(`${prefix.fullPrefix}$$`);
     }
   };
 
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    const fenceMatch = FENCE_OPEN_RE.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-      } else if (
-        marker[0] === fenceChar
-        && marker.length >= fenceLen
-        && new RegExp(`^[ \\t]{0,3}${fenceChar}{${fenceLen},}[ \\t]*$`).test(line)
-      ) {
+    const info = parseLinePrefix(line);
+
+    if (inFence) {
+      if (info.quoteDepth < fenceQuoteDepth) {
         inFence = false;
         fenceChar = '';
         fenceLen = 0;
+        fenceQuoteDepth = 0;
+        // Re-evaluate current line outside fence
+        continue;
+      }
+      const stripped = stripQuoteDepth(line, fenceQuoteDepth);
+      const afterQuoteTrimmed = stripped.matched ? stripped.rest.replace(/^[ \t]*/, '') : '';
+      if (stripped.matched && isFenceCloser(afterQuoteTrimmed, fenceChar, fenceLen)) {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
+        fenceQuoteDepth = 0;
       }
       out.push(line);
       i += 1;
       continue;
     }
 
-    if (!inFence) {
-      const openMatch = /^([ \t]{0,3})\$\$(.*)$/.exec(line);
-      if (openMatch) {
-        const indent = openMatch[1];
-        const rest = openMatch[2];
+    const canStartBlock = info.indentWidth <= 3 || inListAtQuoteDepth.has(info.quoteDepth);
+
+    if (canStartBlock) {
+      const fence = matchFenceOpener(info.rest);
+      if (fence) {
+        inFence = true;
+        fenceChar = fence.char;
+        fenceLen = fence.len;
+        fenceQuoteDepth = info.quoteDepth;
+        out.push(line);
+        i += 1;
+        continue;
+      }
+
+      if (info.rest.startsWith('$$')) {
+        const rest = info.rest.slice(2);
         const restTrimmed = rest.trim();
 
         // Case 1: Standalone single-line `$$formula$$`
@@ -117,7 +247,7 @@ function normalizeDisplayMath(markdown: string, target: 'editor' | 'reader'): st
           if (closing.matched) {
             const inner = closing.before.trim();
             if (inner.length > 0 && findUnescapedDoubleDollar(inner) === -1) {
-              emitBlock(indent, [inner]);
+              emitBlock(info, [inner]);
               i += 1;
               continue;
             }
@@ -125,24 +255,33 @@ function normalizeDisplayMath(markdown: string, target: 'editor' | 'reader'): st
             // Case 3: Multi-line display math starting with content on opening `$$` line
             let end = -1;
             let endBefore = '';
+            const collected: string[] = [rest.trimStart()];
             for (let j = i + 1; j < lines.length; j += 1) {
-              if (lines[j].trim() === '' || FENCE_OPEN_RE.test(lines[j])) break;
-              if (/^[ \t]{0,3}\$\$[ \t]*$/.test(lines[j])) {
+              const innerStrip = stripQuoteDepth(lines[j], info.quoteDepth);
+              if (!innerStrip.matched) break;
+              const innerLine = innerStrip.rest;
+              const innerTrimmed = innerLine.trim();
+              if (innerTrimmed === '') break;
+              const innerInfo = parseLinePrefix(innerLine);
+              if ((innerInfo.indentWidth <= 3 || inListAtQuoteDepth.has(info.quoteDepth)) && matchFenceOpener(innerInfo.rest)) {
+                break;
+              }
+              if (/^[ \t]*\$\$[ \t]*$/.test(innerLine)) {
                 end = j;
                 endBefore = '';
                 break;
               }
-              const endCheck = endsWithUnescapedDoubleDollar(lines[j]);
+              const endCheck = endsWithUnescapedDoubleDollar(innerLine);
               if (endCheck.matched) {
                 end = j;
                 endBefore = endCheck.before;
                 break;
               }
+              collected.push(innerLine);
             }
             if (end !== -1) {
-              const collected = [rest.trimStart(), ...lines.slice(i + 1, end)];
               if (endBefore.trim().length > 0) collected.push(endBefore.trimEnd());
-              emitBlock(indent, collected);
+              emitBlock(info, collected);
               i = end + 1;
               continue;
             }
@@ -151,24 +290,31 @@ function normalizeDisplayMath(markdown: string, target: 'editor' | 'reader'): st
           // Case 2: Multi-line display math with standalone `$$` opener
           let end = -1;
           let endBefore = '';
+          const collected: string[] = [];
           for (let j = i + 1; j < lines.length; j += 1) {
-            if (FENCE_OPEN_RE.test(lines[j])) break;
-            if (/^[ \t]{0,3}\$\$[ \t]*$/.test(lines[j])) {
+            const innerStrip = stripQuoteDepth(lines[j], info.quoteDepth);
+            if (!innerStrip.matched) break;
+            const innerLine = innerStrip.rest;
+            const innerInfo = parseLinePrefix(innerLine);
+            if ((innerInfo.indentWidth <= 3 || inListAtQuoteDepth.has(info.quoteDepth)) && matchFenceOpener(innerInfo.rest)) {
+              break;
+            }
+            if (/^[ \t]*\$\$[ \t]*$/.test(innerLine)) {
               end = j;
               endBefore = '';
               break;
             }
-            const endCheck = endsWithUnescapedDoubleDollar(lines[j]);
+            const endCheck = endsWithUnescapedDoubleDollar(innerLine);
             if (endCheck.matched) {
               end = j;
               endBefore = endCheck.before;
               break;
             }
+            collected.push(innerLine);
           }
           if (end !== -1) {
-            const collected = [...lines.slice(i + 1, end)];
             if (endBefore.trim().length > 0) collected.push(endBefore.trimEnd());
-            emitBlock(indent, collected);
+            emitBlock(info, collected);
             i = end + 1;
             continue;
           }
@@ -176,6 +322,7 @@ function normalizeDisplayMath(markdown: string, target: 'editor' | 'reader'): st
       }
     }
 
+    updateListContext(info);
     out.push(line);
     i += 1;
   }
@@ -192,13 +339,86 @@ export function normalizeDisplayMathForReader(markdown: string): string {
 }
 
 export function restoreDisplayMathFromEditor(markdown: string): string {
-  return markdown.replace(
-    /^```(?:math|latex|katex)\n([\s\S]*?)^```$/gm,
-    (_full, expr: string) => {
-      const cleaned = expr.replace(/\n$/, '');
-      return cleaned ? `$$\n${cleaned}\n$$` : '$$\n\n$$';
-    },
-  );
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let inOuterFence = false;
+  let outerFenceChar = '';
+  let outerFenceLen = 0;
+  let outerFenceQuoteDepth = 0;
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const info = parseLinePrefix(line);
+
+    if (inOuterFence) {
+      if (info.quoteDepth < outerFenceQuoteDepth) {
+        inOuterFence = false;
+        outerFenceChar = '';
+        outerFenceLen = 0;
+        outerFenceQuoteDepth = 0;
+        continue;
+      }
+      const stripped = stripQuoteDepth(line, outerFenceQuoteDepth);
+      const afterQuoteTrimmed = stripped.matched ? stripped.rest.replace(/^[ \t]*/, '') : '';
+      if (stripped.matched && isFenceCloser(afterQuoteTrimmed, outerFenceChar, outerFenceLen)) {
+        inOuterFence = false;
+        outerFenceChar = '';
+        outerFenceLen = 0;
+        outerFenceQuoteDepth = 0;
+      }
+      out.push(line);
+      i += 1;
+      continue;
+    }
+
+    const fence = matchFenceOpener(info.rest);
+    if (fence) {
+      if (MATH_FENCE_INFO_RE.test(fence.info)) {
+        let closeIdx = -1;
+        const bodyLines: string[] = [];
+        for (let j = i + 1; j < lines.length; j += 1) {
+          const stripped = stripQuoteDepth(lines[j], info.quoteDepth);
+          if (!stripped.matched) break;
+          const afterQuoteTrimmed = stripped.rest.replace(/^[ \t]*/, '');
+          if (isFenceCloser(afterQuoteTrimmed, fence.char, fence.len)) {
+            closeIdx = j;
+            break;
+          }
+          bodyLines.push(stripped.rest);
+        }
+
+        if (closeIdx !== -1) {
+          const cleaned = dedentBodyLines(bodyLines);
+          const blankLine = info.quotePrefix ? info.quotePrefix.trimEnd() : '';
+          out.push(`${info.fullPrefix}$$`);
+          if (cleaned.length === 0) {
+            out.push(blankLine);
+          } else {
+            for (const bodyLine of cleaned) {
+              out.push(bodyLine.length > 0 ? `${info.fullPrefix}${bodyLine}` : blankLine);
+            }
+          }
+          out.push(`${info.fullPrefix}$$`);
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+
+      inOuterFence = true;
+      outerFenceChar = fence.char;
+      outerFenceLen = fence.len;
+      outerFenceQuoteDepth = info.quoteDepth;
+      out.push(line);
+      i += 1;
+      continue;
+    }
+
+    out.push(line);
+    i += 1;
+  }
+
+  return out.join('\n');
 }
 
 /**

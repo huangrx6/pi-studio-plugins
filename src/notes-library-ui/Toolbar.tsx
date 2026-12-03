@@ -72,12 +72,6 @@ export function Breadcrumb({ path }: { path: string }) {
   </div>;
 }
 
-export function SaveStatus({ state, label }: { state: 'saved' | 'dirty' | 'conflict' | 'saving'; label: string }) {
-  return <span className="save-status" role="status" tabIndex={0} data-state={state} data-tooltip={label}>
-    <span className="sr-only">{label}</span><span className="save-dot" aria-hidden="true" />
-  </span>;
-}
-
 export function ThemeMenu({ selected, onChange }: { selected: string; onChange: (theme: string) => void }) {
   const id = useId();
   const [open, setOpen] = useState(false);

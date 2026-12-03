@@ -239,3 +239,121 @@ test('TipTap MarkdownManager parses and round-trips inline and display LaTeX mat
   assert.ok(serialized.includes('$$\nf_s \\ge 2 \\times f_{\\max}\n$$'));
   assert.ok(serialized.includes('$$E = mc^2$$'));
 });
+
+test('indented display math inside lists and blockquotes preserves prefix and never inverts following code blocks', async (t) => {
+  const input = [
+    '3. **铁律**：每一个切出来的音频块都必须绑定它在原始 `.opus` 录音中的真实绝对起点：',
+    '',
+    '   $$T_{\\text{原音绝对时间}} = T_{\\text{分段原音起点 (raw\\_start\\_ms)}} + T_{\\text{ASR段内相对时间}}$$',
+    '',
+    '```',
+    '[实时会议开启] 硬件/App 建立 WebSocket 实时推流',
+    '  |',
+    '  ├──► 【快轨：实时流管线】',
+    '```',
+    '',
+    '## 下一节',
+  ].join('\n');
+
+  const normalized = normalizeDisplayMathForEditor(input);
+  assert.equal(
+    normalized,
+    [
+      '3. **铁律**：每一个切出来的音频块都必须绑定它在原始 `.opus` 录音中的真实绝对起点：',
+      '',
+      '   ```math',
+      '   T_{\\text{原音绝对时间}} = T_{\\text{分段原音起点 (raw\\_start\\_ms)}} + T_{\\text{ASR段内相对时间}}',
+      '   ```',
+      '',
+      '```',
+      '[实时会议开启] 硬件/App 建立 WebSocket 实时推流',
+      '  |',
+      '  ├──► 【快轨：实时流管线】',
+      '```',
+      '',
+      '## 下一节',
+    ].join('\n'),
+  );
+
+  // Also verify 4+ space nested lists, blockquotes, lazy unindented body, and indented code exclusions
+  const complexInput = [
+    '10. 第十条：',
+    '',
+    '    $$a + b = c$$',
+    '',
+    '- 外层',
+    '  - 内层：',
+    '    $$',
+    '\\begin{aligned}',
+    '  x &= 1 \\\\',
+    '  y &= 2',
+    '\\end{aligned}',
+    '    $$',
+    '',
+    '> 引用内公式：',
+    '> $$E = mc^2$$',
+    '',
+    '- 列表内代码块不应转换：',
+    '  ```markdown',
+    '  $$inside_list_fence$$',
+    '  ```',
+    '',
+    '独立 4 空格缩进代码块不应转换：',
+    '',
+    '    $$indented_code_block$$',
+  ].join('\n');
+
+  const complexNorm = normalizeDisplayMathForEditor(complexInput);
+  assert.ok(complexNorm.includes('    ```math\n    a + b = c\n    ```'));
+  assert.ok(complexNorm.includes('    ```math\n    \\begin{aligned}\n      x &= 1 \\\\\n      y &= 2\n    \\end{aligned}\n    ```'));
+  assert.ok(complexNorm.includes('> ```math\n> E = mc^2\n> ```'));
+  assert.ok(complexNorm.includes('  ```markdown\n  $$inside_list_fence$$\n  ```'));
+  assert.ok(complexNorm.includes('    $$indented_code_block$$'));
+
+  // Reader normalization also keeps prefixes intact
+  const readerNorm = normalizeDisplayMathForReader(complexInput);
+  assert.ok(readerNorm.includes('    $$\n    a + b = c\n    $$'));
+  assert.ok(readerNorm.includes('> $$\n> E = mc^2\n> $$'));
+
+  // Outer fence protection in restoreDisplayMathFromEditor
+  const nestedFence = '````markdown\n```math\nE = mc^2\n```\n````';
+  assert.equal(restoreDisplayMathFromEditor(nestedFence), nestedFence);
+
+  let StarterKit;
+  let MarkdownManager;
+  try {
+    ({ default: StarterKit } = await import('@tiptap/starter-kit'));
+    ({ MarkdownManager } = await import('@tiptap/markdown'));
+  } catch {
+    t.skip('TipTap devDependencies not installed in zero-dependency CI environment');
+    return;
+  }
+
+  const manager = new MarkdownManager({ extensions: [StarterKit] });
+  const doc = manager.parse(normalized);
+
+  // List item 3 contains paragraph + non-empty math codeBlock
+  assert.equal(doc.content[0].type, 'orderedList');
+  const listItem = doc.content[0].content[0];
+  assert.equal(listItem.content[1].type, 'codeBlock');
+  assert.equal(listItem.content[1].attrs.language, 'math');
+  assert.equal(
+    listItem.content[1].content[0].text.trim(),
+    'T_{\\text{原音绝对时间}} = T_{\\text{分段原音起点 (raw\\_start\\_ms)}} + T_{\\text{ASR段内相对时间}}',
+  );
+
+  // Following ASCII diagram stays a codeBlock (NOT leaked to paragraphs)
+  assert.equal(doc.content[1].type, 'codeBlock');
+  assert.ok(doc.content[1].content[0].text.includes('[实时会议开启]'));
+
+  // Trailing heading stays a heading (NOT swallowed into an empty codeBlock)
+  assert.equal(doc.content[2].type, 'heading');
+  assert.equal(doc.content[2].content[0].text, '下一节');
+
+  // Round-trip stability: indented math restores to $$ and never drifts leading spaces
+  const roundTrip1 = restoreDisplayMathFromEditor(manager.serialize(doc));
+  assert.ok(roundTrip1.includes('   $$\n   T_{\\text{原音绝对时间}}'));
+  assert.ok(!roundTrip1.includes('```math'));
+  const roundTrip2 = restoreDisplayMathFromEditor(manager.serialize(manager.parse(normalizeDisplayMathForEditor(roundTrip1))));
+  assert.equal(roundTrip2, roundTrip1);
+});

@@ -1,8 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { InputRule, Node, textblockTypeInputRule } from '@tiptap/core';
+import { Extension, InputRule, Node, textblockTypeInputRule } from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
 import Image from '@tiptap/extension-image';
-import { TextSelection } from '@tiptap/pm/state';
+import type { Mark } from '@tiptap/pm/model';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -762,6 +764,211 @@ export function createTyporaImage(renderContextRef: { current: TyporaRenderConte
     },
     addNodeView() {
       return ReactNodeViewRenderer(TyporaImageView);
+    },
+  });
+}
+
+const ACTIVE_SYNTAX_KEY = new PluginKey<{ focused: boolean }>('typoraActiveSyntax');
+
+const INLINE_MARK_DELIMITERS: ReadonlyArray<{
+  name: string;
+  open: (mark: Mark) => string;
+  close: (mark: Mark) => string;
+}> = [
+  { name: 'link', open: () => '[', close: (mark) => {
+    const href = String(mark.attrs?.href || '').trim();
+    if (!href) return ']()';
+    const compact = href.length > 36 ? `${href.slice(0, 33)}…` : href;
+    return `](${compact})`;
+  } },
+  { name: 'bold', open: () => '**', close: () => '**' },
+  { name: 'italic', open: () => '*', close: () => '*' },
+  { name: 'strike', open: () => '~~', close: () => '~~' },
+  { name: 'code', open: () => '`', close: () => '`' },
+];
+
+function createSyntaxMarker(text: string, variant: string, title?: string): HTMLElement {
+  const span = document.createElement('span');
+  span.className = `typora-syntax-marker ${variant}`;
+  span.textContent = text;
+  span.setAttribute('aria-hidden', 'true');
+  span.contentEditable = 'false';
+  if (title) span.title = title;
+  return span;
+}
+
+/**
+ * Authentic Typora-style active syntax reveal:
+ * When the editor is focused and the caret enters a heading, blockquote, or
+ * formatted inline span (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``,
+ * `[text](url)`), reveal subtle monospace Markdown markers right around the
+ * active element without mutating document text or interfering with IME input.
+ */
+export function createTyporaActiveSyntax() {
+  return Extension.create({
+    name: 'typoraActiveSyntax',
+
+    addProseMirrorPlugins() {
+      const editor = this.editor;
+      return [
+        new Plugin({
+          key: ACTIVE_SYNTAX_KEY,
+          state: {
+            init: () => ({ focused: false }),
+            apply(tr, prev) {
+              const meta = tr.getMeta(ACTIVE_SYNTAX_KEY) as { focused?: boolean } | undefined;
+              if (typeof meta?.focused === 'boolean') return { focused: meta.focused };
+              return prev;
+            },
+          },
+          props: {
+            handleDOMEvents: {
+              focus(view) {
+                if (!ACTIVE_SYNTAX_KEY.getState(view.state)?.focused) {
+                  view.dispatch(view.state.tr.setMeta(ACTIVE_SYNTAX_KEY, { focused: true }));
+                }
+                return false;
+              },
+              blur(view) {
+                if (ACTIVE_SYNTAX_KEY.getState(view.state)?.focused) {
+                  view.dispatch(view.state.tr.setMeta(ACTIVE_SYNTAX_KEY, { focused: false }));
+                }
+                return false;
+              },
+            },
+            decorations(state) {
+              if (!editor.isEditable) return DecorationSet.empty;
+              const pluginState = ACTIVE_SYNTAX_KEY.getState(state);
+              if (!pluginState?.focused) return DecorationSet.empty;
+
+              const { selection } = state;
+              const { $from, from, to, empty } = selection;
+              const parent = $from.parent;
+              if (!parent.isTextblock || parent.type.spec.code) return DecorationSet.empty;
+
+              const decorations: Decoration[] = [];
+              const blockStart = $from.before();
+              const blockEnd = $from.after();
+              const contentStart = $from.start();
+
+              if (parent.type.name === 'heading') {
+                const level = Math.max(1, Math.min(6, Number(parent.attrs.level) || 1));
+                const hashes = '#'.repeat(level) + ' ';
+                decorations.push(Decoration.node(blockStart, blockEnd, {
+                  class: 'typora-active-block is-active-heading',
+                }));
+                decorations.push(Decoration.widget(
+                  contentStart,
+                  () => createSyntaxMarker(hashes, 'is-heading-marker'),
+                  { side: -1, ignoreSelection: true, key: `h-${level}-${contentStart}` },
+                ));
+              } else if (parent.type.name === 'paragraph') {
+                decorations.push(Decoration.node(blockStart, blockEnd, {
+                  class: 'typora-active-block',
+                }));
+                for (let d = $from.depth - 1; d >= 1; d -= 1) {
+                  if ($from.node(d).type.name === 'blockquote') {
+                    decorations.push(Decoration.node($from.before(d), $from.after(d), {
+                      class: 'typora-active-quote',
+                    }));
+                    decorations.push(Decoration.widget(
+                      contentStart,
+                      () => createSyntaxMarker('> ', 'is-quote-marker'),
+                      { side: -1, ignoreSelection: true, key: `q-${contentStart}` },
+                    ));
+                    break;
+                  }
+                }
+              }
+
+              // Reveal active inline Markdown syntax markers around the caret/selection
+              type SpanRun = {
+                mark: Mark;
+                open: string;
+                close: string;
+                start: number;
+                end: number;
+                title?: string;
+                order: number;
+              };
+              const activeRuns: SpanRun[] = [];
+
+              INLINE_MARK_DELIMITERS.forEach((spec, order) => {
+                let runStart = -1;
+                let runEnd = -1;
+                let runMark: Mark | null = null;
+                let offset = 0;
+
+                const flushRun = () => {
+                  if (runMark && runStart !== -1 && runEnd > runStart) {
+                    const touches = empty
+                      ? (from >= runStart && from <= runEnd)
+                      : (from < runEnd && to > runStart);
+                    if (touches) {
+                      activeRuns.push({
+                        mark: runMark,
+                        open: spec.open(runMark),
+                        close: spec.close(runMark),
+                        start: runStart,
+                        end: runEnd,
+                        title: spec.name === 'link' ? String(runMark.attrs?.href || '') : undefined,
+                        order,
+                      });
+                    }
+                  }
+                  runStart = -1;
+                  runEnd = -1;
+                  runMark = null;
+                };
+
+                parent.forEach((child) => {
+                  const childStart = contentStart + offset;
+                  const childEnd = childStart + child.nodeSize;
+                  offset += child.nodeSize;
+
+                  const matchedMark = child.isText
+                    ? child.marks.find((m) => m.type.name === spec.name) ?? null
+                    : null;
+
+                  if (matchedMark) {
+                    if (runMark && runMark.eq(matchedMark) && runEnd === childStart) {
+                      runEnd = childEnd;
+                    } else {
+                      flushRun();
+                      runMark = matchedMark;
+                      runStart = childStart;
+                      runEnd = childEnd;
+                    }
+                  } else {
+                    flushRun();
+                  }
+                });
+                flushRun();
+              });
+
+              // Emit open markers outer->inner, close markers inner->outer for nested marks
+              const opens = [...activeRuns].sort((a, b) => a.start - b.start || a.order - b.order);
+              for (const run of opens) {
+                decorations.push(Decoration.widget(
+                  run.start,
+                  () => createSyntaxMarker(run.open, `is-inline-marker is-mark-${run.mark.type.name}`, run.title),
+                  { side: -1, ignoreSelection: true, key: `mo-${run.mark.type.name}-${run.start}` },
+                ));
+              }
+              const closes = [...activeRuns].sort((a, b) => a.end - b.end || b.order - a.order);
+              for (const run of closes) {
+                decorations.push(Decoration.widget(
+                  run.end,
+                  () => createSyntaxMarker(run.close, `is-inline-marker is-mark-${run.mark.type.name}`, run.title),
+                  { side: 1, ignoreSelection: true, key: `mc-${run.mark.type.name}-${run.end}` },
+                ));
+              }
+
+              return DecorationSet.create(state.doc, decorations);
+            },
+          },
+        }),
+      ];
     },
   });
 }

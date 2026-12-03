@@ -214,13 +214,27 @@ export function markdownComponents({
     pre({ children, node }) {
       const code = node?.children.find(child => child.type === 'element' && child.tagName === 'code');
       const language = code?.type === 'element'
-        ? String(code.properties.className ?? '').match(/language-([\w+-]+)/)?.[1] ?? ''
+        ? String(code.properties.className ?? '').match(/language-([\w+-]+)/)?.[1]?.toLowerCase() ?? ''
         : '';
       if (language === 'mermaid') {
         const text = textOf(children);
         return <Mermaid key={text + scheme} code={text} scheme={scheme} />;
       }
-      if (language === 'math') return <div className="note-math">{children}</div>;
+      if (language === 'math' || language === 'latex' || language === 'katex') {
+        const isRemarkMathDisplay = code?.type === 'element'
+          && String(code.properties.className ?? '').includes('math-display');
+        if (isRemarkMathDisplay) return <div className="note-math">{children}</div>;
+        return (
+          <div className="note-math">
+            <span
+              className="math-block"
+              dangerouslySetInnerHTML={{
+                __html: katex.renderToString(textOf(children).trim(), { ...MATH_SCOPE, displayMode: true }),
+              }}
+            />
+          </div>
+        );
+      }
       return <CodeBox language={language}>{children}</CodeBox>;
     },
   };
@@ -270,7 +284,7 @@ export function MarkdownReader({ from, text, scheme, library, onLink, onHeadings
       <dl>{properties.map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     </details>}
     <Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath, noteSyntax]}
-      rehypePlugins={[[rehypeHighlight, { plainText: ['mermaid', 'math'] }]]}
+      rehypePlugins={[[rehypeHighlight, { plainText: ['mermaid', 'math', 'latex', 'katex'] }]]}
       urlTransform={value => value.startsWith('notes-wiki:') || IMAGE.test(value) ? value : defaultUrlTransform(value)}
       components={components}>{renderedBody}</Markdown>
   </article>;

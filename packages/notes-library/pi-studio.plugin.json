@@ -3,7 +3,7 @@
   "kind": "plugin",
   "id": "studio.notes-library",
   "name": "知识库",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "publisher": "Pi Studio",
   "description": "将已有的 notes 目录接入知识库工具面板。支持 Typora 风格实时边写边渲染、斜杠插块、双栏分屏双向同步滚动、原生右键菜单（Finder 显示/默认应用打开/复制路径/创建副本）、PARA 分类、全文搜索、Markdown / 交互式 HTML 与多格式附件原生预览，以及 AI 读写。",
   "category": "productivity",

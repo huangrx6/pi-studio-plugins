@@ -117,7 +117,7 @@ export function NotesTree(props: Props) {
         data-current={selected === entry.path || undefined}
         data-folder-selected={showFolderHighlight || undefined}
         data-drop={target === entry.path || undefined}
-        style={{ paddingInlineStart: (isFolder ? 8 : 14) + Math.min(depth, 10) * 13 }}
+        style={{ paddingInlineStart: (isFolder ? 8 : 14) + Math.min(depth, 10) * 14 }}
         draggable={!entry.section}
         onDragStart={event => {
           drag.current = entry;
@@ -160,7 +160,11 @@ export function NotesTree(props: Props) {
             }}><MoreHorizontal size="var(--icon-sm)" /></IconButton>
         </span>
       </div>
-      {open && children.get(entry.path)?.length ? <ul>{children.get(entry.path)!.map(child => row(child, depth + 1))}</ul> : null}
+      {open && children.get(entry.path)?.length ? (
+        <ul className="tree-branch" style={{ '--branch-guide-x': `${14 + Math.min(depth, 10) * 14}px` } as React.CSSProperties}>
+          {children.get(entry.path)!.map(child => row(child, depth + 1))}
+        </ul>
+      ) : null}
     </li>;
   }
 

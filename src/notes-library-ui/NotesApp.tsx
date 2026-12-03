@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, Check, Code2, Columns2, Copy, ExternalLink, FileText, Folder, FolderOpen,
-  Link2, ListTree, MoreHorizontal, PanelLeft, PenLine, RefreshCw, Save as SaveIcon, Sparkles, Unlink2, X,
+  Check, Code2, Copy, ExternalLink, Eye, FileText, Folder, FolderOpen,
+  ListTree, MoreHorizontal, PanelLeft, PenLine, RefreshCw, Sparkles, X,
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
@@ -9,31 +9,27 @@ import {
   type Entry, type Library, type Note, type Save, type Search, type Section, type Tree,
 } from './bridge';
 import { DEFAULT_APPEARANCE, notesTheme, type Appearance, type Scheme } from './appearance';
-import { AttachmentReader, HtmlReader, MarkdownReader, type Heading } from './Reader';
+import { AttachmentReader, HtmlReader, type Heading } from './Reader';
 import { LiveMarkdownEditor } from './LiveMarkdownEditor';
-import { buildScrollSyncAnchors, extractMarkdownHeadingLines, mapScrollPosition } from './scroll-sync';
 import { EntryContextMenu, type ContextMenuState, type EntryMenuAction } from './ContextMenu';
 import { NotesTree } from './NotesTree';
 import { Modal, MoveEntry, NewEntry, type CreateKind } from './NotesDialogs';
-import { Breadcrumb, IconButton, SaveStatus, ThemeMenu } from './Toolbar';
+import { Breadcrumb, IconButton, ThemeMenu } from './Toolbar';
 import { ResizableOutline, SIDEBAR_BOUNDS } from './ResizableOutline';
 
-type Mode = 'live' | 'read' | 'source' | 'split';
+type Mode = 'live' | 'source';
 type Draft = { note: Note; text: string; external?: Note | null };
 type StoredDraft = { text: string; revision: string };
-type Popup = { kind: 'settings' | 'leave' | 'compare' } | { kind: 'create'; parent: string }
+type Popup = { kind: 'settings' | 'compare' } | { kind: 'create'; parent: string }
   | { kind: 'rename' | 'move' | 'trash'; entry: Entry };
 const EMPTY_TREE: Tree = { entries: [], sections: {}, partial: false };
 const MARKDOWN_MODES = [
-  { key: 'live', text: '实时编辑（边写边渲染）', icon: PenLine },
-  { key: 'read', text: '纯净阅读', icon: BookOpen },
-  { key: 'split', text: '分屏对照', icon: Columns2 },
-  { key: 'source', text: '纯源码', icon: Code2 },
+  { key: 'live', short: '实时', text: '实时编辑渲染', icon: PenLine },
+  { key: 'source', short: '源码', text: 'Markdown 源码', icon: Code2 },
 ] as const;
 const HTML_MODES = [
-  { key: 'read', text: '阅读', icon: BookOpen },
-  { key: 'split', text: '分屏', icon: Columns2 },
-  { key: 'source', text: '源码', icon: Code2 },
+  { key: 'live', short: '预览', text: 'HTML 实时预览', icon: Eye },
+  { key: 'source', short: '源码', text: 'HTML 源码', icon: Code2 },
 ] as const;
 
 function formatBadge(entry: Entry): string {
@@ -127,7 +123,6 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [backlinks, setBacklinks] = useState<Entry[]>([]);
   const [anchor, setAnchor] = useState('');
-  const [syncScroll, setSyncScroll] = useState(true);
   const [copiedPage, setCopiedPage] = useState(false);
   const [toast, setToast] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -142,7 +137,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const editRef = useRef<HTMLTextAreaElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
   const pendingJumpRef = useRef('');
-  const deferred = useRef<() => void>();
+  const savingPathsRef = useRef<Set<string>>(new Set());
   const latest = useRef<Draft | null>(null);
   latest.current = draft;
   const dirty = Boolean(draft && draft.text !== draft.note.text);
@@ -279,15 +274,71 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       .catch(reason => setError(message(reason)));
   }, [library.id]);
 
-  function clearDraft(path: string) {
+  const clearDraft = useCallback((path: string) => {
     void request('writeDraft', { library: library.id, path, text: null }).catch(() => {});
-  }
+  }, [library.id]);
 
+  const saveSnapshot = useCallback(async (
+    snapshot: Draft | null,
+    expected?: string | null,
+  ): Promise<boolean> => {
+    if (!snapshot) return true;
+    const rev = expected === undefined ? snapshot.note.revision : expected;
+    if (rev === undefined) return false;
+    if (snapshot.text === snapshot.note.text && snapshot.external === undefined) return true;
+    const targetPath = snapshot.note.path;
+    if (savingPathsRef.current.has(targetPath)) return false;
+
+    savingPathsRef.current.add(targetPath);
+    if (latest.current?.note.path === targetPath) setSaving(true);
+    try {
+      const result = await request<Save>('save', {
+        path: targetPath,
+        text: snapshot.text,
+        revision: rev,
+        library: library.id,
+      });
+      if (result.status === 'conflict') {
+        setDraft(value => value?.note.path === targetPath ? { ...value, external: result.current } : value);
+        return false;
+      }
+      if (!latest.current || latest.current.note.path !== targetPath || latest.current.text === snapshot.text) {
+        clearDraft(targetPath);
+      }
+      setDraft(value => value?.note.path === result.note.path
+        ? { note: result.note, text: value.text === snapshot.text ? result.note.text : value.text } : value);
+      setError('');
+      return true;
+    } catch (reason) {
+      setError(message(reason));
+      return false;
+    } finally {
+      savingPathsRef.current.delete(targetPath);
+      if (latest.current?.note.path === targetPath || savingPathsRef.current.size === 0) {
+        setSaving(false);
+      }
+    }
+  }, [clearDraft, library.id]);
+
+  const save = useCallback(
+    (expected?: string | null) => saveSnapshot(latest.current, expected),
+    [saveSnapshot],
+  );
+
+  // Crash-safe draft cache + silent debounced auto-save to disk
   useEffect(() => {
-    if (!dirty || saving) return;
-    const timer = window.setTimeout(() => persistDraft(latest.current), 300);
-    return () => window.clearTimeout(timer);
-  }, [draft?.note.path, draft?.text, dirty, persistDraft, saving]);
+    if (!dirty || conflict) return;
+    const draftTimer = window.setTimeout(() => persistDraft(latest.current), 240);
+    const saveTimer = window.setTimeout(() => {
+      if (latest.current && latest.current.external === undefined) {
+        void saveSnapshot(latest.current);
+      }
+    }, 650);
+    return () => {
+      window.clearTimeout(draftTimer);
+      window.clearTimeout(saveTimer);
+    };
+  }, [conflict, dirty, draft?.note.path, draft?.text, persistDraft, saveSnapshot, saving]);
 
   useEffect(() => {
     if (!outline || !activePath || !editable) return;
@@ -321,138 +372,40 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     }
   }, [headings, mode, scrollHeadingIntoView]);
 
-  const splitTextRef = useRef('');
-  splitTextRef.current = opened?.text ?? '';
-  const splitHeadingsRef = useRef<Heading[]>([]);
-  splitHeadingsRef.current = headings;
-  const splitFormat = opened?.note.format ?? '';
-
-  const isOpened = Boolean(opened);
-  // Bidirectional zero-jitter scroll sync in split mode (piecewise-linear by Markdown headings,
-  // with smooth proportional fallback for notes without headings or HTML notes).
-  useEffect(() => {
-    if (mode !== 'split' || !syncScroll || !isOpened) return;
-    const editor = editRef.current;
-    const preview = readingRef.current;
-    if (!editor || !preview) return;
-
-    let rafId = 0;
-    const ignore = { side: null as 'editor' | 'preview' | null, until: 0 };
-
-    const computeAnchors = () => {
-      const editorMax = Math.max(0, editor.scrollHeight - editor.clientHeight);
-      const previewMax = Math.max(0, preview.scrollHeight - preview.clientHeight);
-      const text = splitTextRef.current;
-      const headingLines = splitFormat === 'markdown' ? extractMarkdownHeadingLines(text) : [];
-      const previewRectTop = preview.getBoundingClientRect().top;
-      const previewHeadingOffsets: number[] = [];
-      if (headingLines.length > 0) {
-        for (const h of splitHeadingsRef.current) {
-          const el = document.getElementById(h.id);
-          if (el && preview.contains(el)) {
-            previewHeadingOffsets.push(preview.scrollTop + el.getBoundingClientRect().top - previewRectTop);
-          }
-        }
-      }
-      const style = window.getComputedStyle(editor);
-      const paddingTop = Number.parseFloat(style.paddingTop) || 0;
-      const lineCount = text.split('\n').length;
-      return buildScrollSyncAnchors({
-        editorMaxScroll: editorMax,
-        previewMaxScroll: previewMax,
-        editorScrollHeight: editor.scrollHeight,
-        editorPaddingTop: paddingTop,
-        editorLineCount: lineCount,
-        headingLines,
-        previewHeadingOffsets,
-      });
-    };
-
-    const syncFrom = (source: 'editor' | 'preview') => {
-      const now = performance.now();
-      if (ignore.side === source && now < ignore.until) return;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        rafId = 0;
-        const anchors = computeAnchors();
-        if (source === 'editor') {
-          const targetTop = mapScrollPosition(editor.scrollTop, anchors, 'editorToPreview');
-          if (Math.abs(preview.scrollTop - targetTop) >= 1) {
-            ignore.side = 'preview';
-            ignore.until = performance.now() + 120;
-            preview.scrollTop = targetTop;
-          }
-        } else {
-          const targetTop = mapScrollPosition(preview.scrollTop, anchors, 'previewToEditor');
-          if (Math.abs(editor.scrollTop - targetTop) >= 1) {
-            ignore.side = 'editor';
-            ignore.until = performance.now() + 120;
-            editor.scrollTop = targetTop;
-          }
-        }
-      });
-    };
-
-    const claimEditor = () => { if (ignore.side === 'editor') ignore.side = null; };
-    const claimPreview = () => { if (ignore.side === 'preview') ignore.side = null; };
-    const onEditorScroll = () => syncFrom('editor');
-    const onPreviewScroll = () => syncFrom('preview');
-
-    editor.addEventListener('wheel', claimEditor, { passive: true });
-    editor.addEventListener('pointerdown', claimEditor, { passive: true });
-    editor.addEventListener('touchstart', claimEditor, { passive: true });
-    editor.addEventListener('keydown', claimEditor, { passive: true });
-    editor.addEventListener('scroll', onEditorScroll, { passive: true });
-
-    preview.addEventListener('wheel', claimPreview, { passive: true });
-    preview.addEventListener('pointerdown', claimPreview, { passive: true });
-    preview.addEventListener('touchstart', claimPreview, { passive: true });
-    preview.addEventListener('scroll', onPreviewScroll, { passive: true });
-
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      editor.removeEventListener('wheel', claimEditor);
-      editor.removeEventListener('pointerdown', claimEditor);
-      editor.removeEventListener('touchstart', claimEditor);
-      editor.removeEventListener('keydown', claimEditor);
-      editor.removeEventListener('scroll', onEditorScroll);
-      preview.removeEventListener('wheel', claimPreview);
-      preview.removeEventListener('pointerdown', claimPreview);
-      preview.removeEventListener('touchstart', claimPreview);
-      preview.removeEventListener('scroll', onPreviewScroll);
-    };
-  }, [activePath, isOpened, mode, splitFormat, syncScroll]);
-
   function show(next: Popup | null) {
     setDialogError('');
     setPopup(next);
   }
 
-  function guarded(action: () => void) {
-    if (dirty) { deferred.current = action; show({ kind: 'leave' }); }
-    else action();
+  function flushBeforeLeave(): Promise<boolean> {
+    const current = latest.current;
+    if (!current || current.text === current.note.text) return Promise.resolve(true);
+    if (current.external !== undefined) {
+      persistDraft(current);
+      return Promise.resolve(true);
+    }
+    return saveSnapshot(current);
   }
 
   function open(next: Entry, hash = '') {
-    if (saving || busy) return;
+    if (busy) return;
     if (next.path === activePath) {
       setAnchor(hash);
       if (hash) {
-        if (mode === 'source') { pendingJumpRef.current = hash; setMode('split'); }
+        if (mode === 'source') { pendingJumpRef.current = hash; setMode('live'); }
         else scrollHeadingIntoView(hash);
       }
       return;
     }
-    guarded(() => {
-      setError('');
-      setDraft(null);
-      setHeadings([]);
-      pendingJumpRef.current = hash;
-      setAnchor(hash);
-      setEntry(next);
-      setFolder(next.parent);
-      if (matchMedia('(max-width: 730px)').matches) setNav(false);
-    });
+    void flushBeforeLeave();
+    setError('');
+    setDraft(null);
+    setHeadings([]);
+    pendingJumpRef.current = hash;
+    setAnchor(hash);
+    setEntry(next);
+    setFolder(next.parent);
+    if (matchMedia('(max-width: 730px)').matches) setNav(false);
   }
   const openLink = useCallback((href: string) => {
     if (/^https?:\/\//i.test(href)) {
@@ -467,7 +420,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     try { hash = decodeURIComponent(rawHash); } catch { hash = ''; }
     if (!target) {
       setAnchor(hash);
-      if (mode === 'source') { pendingJumpRef.current = hash; setMode('split'); }
+      if (mode === 'source') { pendingJumpRef.current = hash; setMode('live'); }
       else scrollHeadingIntoView(hash);
       return;
     }
@@ -479,29 +432,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     const sameName = wiki ? files.filter(file => label(file.name).toLocaleLowerCase() === target.toLocaleLowerCase()) : [];
     if (sameName.length === 1) open(sameName[0], hash);
     else setError(sameName.length ? '有多篇同名笔记，链接可写完整的库内路径。' : '链接指向的文件目前不在知识库里。');
-  }, [activePath, busy, dirty, saving, tree.entries]);
-
-  async function save(expected: string | null | undefined = latest.current?.note.revision): Promise<boolean> {
-    const current = latest.current;
-    if (!current || expected === undefined || saving) return false;
-    if (current.text === current.note.text && current.external === undefined) return true;
-    setSaving(true);
-    setError('');
-    try {
-      const result = await request<Save>('save', {
-        path: current.note.path, text: current.text, revision: expected, library: library.id,
-      });
-      if (result.status === 'conflict') {
-        setDraft(value => value?.note.path === current.note.path ? { ...value, external: result.current } : value);
-        return false;
-      }
-      if (latest.current?.text === current.text) clearDraft(current.note.path);
-      setDraft(value => value?.note.path === result.note.path
-        ? { note: result.note, text: value.text === current.text ? result.note.text : value.text } : value);
-      return true;
-    } catch (reason) { setError(message(reason)); return false; }
-    finally { setSaving(false); }
-  }
+  }, [activePath, busy, mode, scrollHeadingIntoView, tree.entries]);
 
   const shortcuts = useRef({ save });
   shortcuts.current = { save };
@@ -549,20 +480,20 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       }
       if ('note' in result) {
         const note = result.note;
-        guarded(() => {
-          setEntry({ path: note.path, parent, name, kind });
-          setFolder(parent);
-          setDraft({ note, text: note.text });
-          setMode(kind === 'html' ? 'split' : 'live');
-          if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
-          if (matchMedia('(max-width: 730px)').matches) setNav(false);
-        });
+        void flushBeforeLeave();
+        setEntry({ path: note.path, parent, name, kind });
+        setFolder(parent);
+        setDraft({ note, text: note.text });
+        setMode(kind === 'html' ? 'source' : 'live');
+        if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
+        if (matchMedia('(max-width: 730px)').matches) setNav(false);
       } else setFolder(result.path);
     });
   }
   function move(source: Entry, parent: string, name: string) {
     const containsOpen = activePath === source.path || activePath.startsWith(source.path + '/');
-    function run() {
+    const run = async () => {
+      if (containsOpen) await flushBeforeLeave();
       void mutation<{ path: string }>('move', { path: source.path, parent, name }, result => {
         if (containsOpen && entry) {
           const nextPath = result.path + activePath.slice(source.path.length);
@@ -571,9 +502,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         }
         setFolder(parent);
       });
-    }
-    if (containsOpen && dirty) guarded(run);
-    else run();
+    };
+    void run();
   }
   function trash(source: Entry) {
     const containsOpen = activePath === source.path || activePath.startsWith(source.path + '/');
@@ -633,15 +563,12 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     }
   }
 
-  const saveState = conflict ? 'conflict' : saving ? 'saving' : dirty ? 'dirty' : 'saved';
-  const saveLabel = { conflict: '外部已修改', saving: '正在保存…', dirty: '有未保存的修改', saved: '已保存' }[saveState];
   function applyAppearance(patch: Partial<Appearance>) {
     void changeAppearance(patch).catch(reason => setError(message(reason)));
   }
   const hasNotes = tree.entries.some(item => item.kind !== 'folder');
-  const effectiveMode: Mode = opened?.note.format === 'html' && mode === 'live' ? 'read' : mode;
   const availableModes = opened?.note.format === 'html' ? HTML_MODES : MARKDOWN_MODES;
-  const close = () => { if (!busy && !saving) show(null); };
+  const close = () => { if (!busy) show(null); };
 
   return <main className="notes-shell" data-nav={nav} data-outline={outline && editable}
     style={{ '--tree-width': sidebarWidth + 'px' } as React.CSSProperties}>
@@ -669,30 +596,37 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           <Breadcrumb path={activePath} />
         </div>
         <div className="toolbar-actions">
-          {opened && <div className="toolbar-group toolbar-save-group">
-            <SaveStatus state={saveState} label={saveLabel} />
-            {dirty && <IconButton className="save-button" label="保存" disabled={conflict || saving}
-              onClick={() => void save()}><SaveIcon size="var(--icon-md)" /></IconButton>}
+          {opened && <div className="modes" role="group" aria-label="切换编辑视图">
+            {availableModes.map(({ key, short, text, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                className="mode-pill-btn"
+                aria-label={text}
+                aria-pressed={mode === key}
+                data-tooltip={text}
+                onClick={() => setMode(key)}
+              >
+                <Icon size="var(--icon-sm)" aria-hidden="true" />
+                <span>{short}</span>
+              </button>
+            ))}
           </div>}
           {opened && <span className="toolbar-divider" aria-hidden="true" />}
-          {opened && <div className="modes" role="group" aria-label="阅读和编辑模式">
-            {availableModes.map(({ key, text, icon: Icon }) => <IconButton key={key} label={text} aria-pressed={effectiveMode === key}
-              onClick={() => setMode(key)}><Icon size="var(--icon-md)" /></IconButton>)}
-          </div>}
-          {opened && <span className="toolbar-divider" aria-hidden="true" />}
-          {opened && <div className="toolbar-group">
-            <IconButton label={copiedPage ? '已复制全文' : '复制全文'} onClick={copyCurrentNote}>
-              {copiedPage ? <Check size="var(--icon-md)" /> : <Copy size="var(--icon-md)" />}
-            </IconButton>
-            <IconButton label="带入临时聊天" onClick={() => askAboutNote(activePath)}>
+          {(opened || entry) && <div className="toolbar-group">
+            {opened && <IconButton label="带入临时聊天" onClick={() => askAboutNote(activePath)}>
               <Sparkles size="var(--icon-md)" />
-            </IconButton>
-          </div>}
-          <div className="toolbar-group">
+            </IconButton>}
+            {opened && <IconButton label={copiedPage ? '已复制全文' : '复制全文'} onClick={copyCurrentNote}>
+              {copiedPage ? <Check size="var(--icon-md)" /> : <Copy size="var(--icon-md)" />}
+            </IconButton>}
             {entry && <IconButton label="文档更多操作" onClick={event => {
               const rect = event.currentTarget.getBoundingClientRect();
               setContextMenu({ entry, x: rect.left, y: rect.bottom + 6 });
             }}><MoreHorizontal size="var(--icon-md)" /></IconButton>}
+          </div>}
+          {(opened || entry) && <span className="toolbar-divider" aria-hidden="true" />}
+          <div className="toolbar-group">
             <ThemeMenu selected={appearance.theme} onChange={theme => applyAppearance({ theme })} />
             {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => setOutline(!outline)}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
           </div>
@@ -703,7 +637,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         <IconButton label="关闭提示" onClick={() => { setError(''); setTreeError(''); }}><X size="var(--icon-sm)" /></IconButton>
       </div>}
       {conflict && opened && <div className="conflict-strip" role="alert">
-        <span>{opened.external ? '磁盘上的版本已修改，草稿已保留。' : '磁盘上的文件已移走，草稿已保留。'}</span>
+        <span>{opened.external ? '磁盘上的版本已修改，本地内容已保留。' : '磁盘上的文件已移走，本地内容已保留。'}</span>
         <button type="button" onClick={() => {
           clearDraft(activePath);
           if (opened.external) setDraft({ note: opened.external, text: opened.external.text });
@@ -722,45 +656,32 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         <button type="button" onClick={() => openFile()}><ExternalLink size="calc(var(--icon-xs) + 1px)" />用浏览器打开</button>
       </div>}
       <div className="notes-body">
-        <div className="notes-document" data-mode={opened ? effectiveMode : 'read'}>
+        <div className="notes-document" data-mode={opened ? mode : 'live'}>
           {opened ? <>
-            {(effectiveMode === 'source' || effectiveMode === 'split') && <div className="note-editor">
+            {mode === 'source' && <div className="note-editor">
               <textarea ref={editRef} aria-label="笔记源码" spellCheck={false} value={opened.text}
-                readOnly={saving} onBlur={() => { if (!saving) persistDraft(latest.current); }}
+                onBlur={() => { void flushBeforeLeave(); }}
                 onChange={event => {
                   const value = event.target.value;
                   setDraft(current => current && { ...current, text: current.note.text.includes('\r\n')
                     ? value.replace(/\r?\n/g, '\r\n') : value });
                 }} />
               <footer>
-                <span>{opened.note.format === 'html' ? 'HTML' : 'Markdown'}</span>
+                <span>{opened.note.format === 'html' ? 'HTML 源码' : 'Markdown 源码'}</span>
                 <div className="note-editor-footer-right">
-                  {effectiveMode === 'split' && (
-                    <button
-                      type="button"
-                      className={`sync-scroll-toggle${syncScroll ? ' is-active' : ''}`}
-                      aria-pressed={syncScroll}
-                      title={syncScroll ? '分屏双向同步滚动已开启（点击切换）' : '分屏独立滚动（点击开启同步）'}
-                      onClick={() => setSyncScroll(value => !value)}
-                    >
-                      {syncScroll ? <Link2 size={12} aria-hidden="true" /> : <Unlink2 size={12} aria-hidden="true" />}
-                      <span>{syncScroll ? '同步滚动' : '独立滚动'}</span>
-                    </button>
-                  )}
                   <span>{opened.text.split('\n').length} 行</span>
                 </div>
               </footer>
             </div>}
-            {effectiveMode === 'live' && opened.note.format === 'markdown' && <div className="note-reading is-live-mode" ref={readingRef}>
+            {mode === 'live' && opened.note.format === 'markdown' && <div className="note-reading is-live-mode" ref={readingRef}>
               <LiveMarkdownEditor
                 key={activePath}
                 from={activePath}
                 text={opened.text}
                 scheme={scheme}
                 library={library.id}
-                readOnly={saving}
                 autoFocusEmpty={!opened.text.trim()}
-                onBlur={() => { if (!saving) persistDraft(latest.current); }}
+                onBlur={() => { void flushBeforeLeave(); }}
                 onChange={nextValue => {
                   setDraft(current => current && { ...current, text: nextValue });
                 }}
@@ -768,11 +689,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                 onHeadings={setHeadings}
               />
             </div>}
-            {(effectiveMode === 'read' || effectiveMode === 'split') && <div className="note-reading" ref={readingRef}>
-              {opened.note.format === 'html'
-                ? <HtmlReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme} themeKey={themeKey} interactive={htmlInteractive} />
-                : <MarkdownReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme}
-                  onLink={openLink} onHeadings={setHeadings} />}
+            {mode === 'live' && opened.note.format === 'html' && <div className="note-reading" ref={readingRef}>
+              <HtmlReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme} themeKey={themeKey} interactive={htmlInteractive} />
             </div>}
           </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} open={() => openFile()} />
             : entry ? <div className="note-rendering" role="status">{error ? '无法打开此笔记' : '正在读取笔记…'}</div>
@@ -832,7 +750,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                 </div>}
                 <div className="start-shortcuts" aria-hidden="true">
                   <span><kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd> 全文搜索</span>
-                  <span><kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} S</kbd> 保存草稿</span>
+                  <span>编辑即自动保存</span>
                 </div>
               </div>}
         </div>
@@ -855,7 +773,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                 setAnchor(heading.id);
                 if (mode === 'source') {
                   pendingJumpRef.current = heading.id;
-                  setMode('split');
+                  setMode('live');
                 } else {
                   requestAnimationFrame(() => scrollHeadingIntoView(heading.id));
                 }
@@ -885,7 +803,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         <small><FolderOpen size="calc(var(--icon-sm) + 1px)" />当前目录　{library.name}</small>
         <button className="secondary" type="button" onClick={() => { show(null); openFile(''); }}>在系统文件管理器中打开目录</button>
         <button className="secondary" type="button" disabled={busy} onClick={() => void mutation('initialize', {})}>补齐 PARA 目录和规范</button>
-        <button className="secondary" type="button" disabled={choosing} onClick={() => guarded(() => { void choose(); })}>选择其他目录</button>
+        <button className="secondary" type="button" disabled={choosing} onClick={() => { void flushBeforeLeave().then(() => choose()); }}>选择其他目录</button>
         <p className="quiet">补齐时沿用已有分类名，并保留现有笔记和规范。</p>
         {(dialogError || rootError) && <p className="dialog-error" role="alert">{dialogError || rootError}</p>}
       </div>
@@ -914,21 +832,6 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       </div>
       <footer><button className="secondary" type="button" onClick={close}>取消</button>
         <button className="danger" type="button" disabled={busy} onClick={() => trash(popup.entry)}>移到废纸篓</button></footer>
-    </Modal>}
-    {popup?.kind === 'leave' && <Modal title="有未保存的编辑" onClose={close}>
-      <div className="dialog-content"><p>离开前保存当前笔记的修改吗？</p>
-        {conflict && <small className="quiet">磁盘版本有变化，可返回编辑器处理冲突。</small>}
-      </div>
-      <footer><button className="secondary" type="button" onClick={close}>取消</button>
-        <button className="secondary" type="button" disabled={saving} onClick={() => {
-          if (latest.current) clearDraft(latest.current.note.path);
-          setDraft(current => current && { note: current.external ?? current.note, text: (current.external ?? current.note).text });
-          show(null);
-          deferred.current?.();
-        }}>放弃草稿</button>
-        <button className="primary" type="button" disabled={saving || conflict} onClick={() => {
-          void save().then(success => { if (success) { show(null); deferred.current?.(); } });
-        }}>保存并继续</button></footer>
     </Modal>}
     {popup?.kind === 'compare' && opened && <Modal title="查看差异" onClose={close} wide>
       <div className="dialog-content compare"><div><h3>磁盘版本</h3><pre>{opened.external?.text ?? '文件已移走'}</pre></div>
