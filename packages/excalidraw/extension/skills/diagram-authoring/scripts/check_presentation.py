@@ -56,23 +56,13 @@ def excalidraw(source):
     for el in scene["elements"]:
         if el.get("isDeleted"):
             continue
-        angle = number(el.get("angle", 0))
+        if number(el.get("angle", 0)) != 0:
+            raise ValueError("旋转元素暂不可测量，请用真实渲染审查")
         x, y = number(el["x"]), number(el["y"])
         if el.get("type") in {"arrow", "line"}:
-            raw_points = [(x + number(p[0]), y + number(p[1])) for p in el["points"]]
+            points.extend((x + number(p[0]), y + number(p[1])) for p in el["points"])
         else:
-            w, h = number(el["width"]), number(el["height"])
-            raw_points = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)]
-        if abs(angle) > 1e-6:
-            w, h = number(el.get("width", 0)), number(el.get("height", 0))
-            cx, cy = x + w / 2.0, y + h / 2.0
-            cos_a, sin_a = math.cos(angle), math.sin(angle)
-            raw_points = [
-                (cx + (px - cx) * cos_a - (py - cy) * sin_a,
-                 cy + (px - cx) * sin_a + (py - cy) * cos_a)
-                for px, py in raw_points
-            ]
-        points.extend(raw_points)
+            points.extend([(x, y), (x + number(el["width"]), y + number(el["height"]))])
         if el.get("type") == "text" and el.get("text", "").strip():
             fonts.append((el["id"], number(el["fontSize"])))
     return [("scene", extent(points), fonts)]

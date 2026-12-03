@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-02T17:43:53.630Z",
+  "updatedAt": "2026-12-03T01:38:24.275Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
       "name": "Excalidraw",
       "publisher": "Pi Studio",
-      "summary": "在聊天旁画出想法，接着编辑和导出。",
-      "description": "完全独立的实时画布插件：聊天绘图、手动画布和本地导出。支持架构图、依赖图、流程图、状态图、拓扑图及思维导图。",
+      "summary": "在聊天旁画出 7 类技术图（含时序图与多阶段流程），接着编辑和导出。",
+      "description": "完全独立的实时画布插件：聊天绘图、手动画布和本地导出。支持架构图、依赖图、流程图、状态图、时序图、拓扑图及思维导图，内置紧凑零交叉布局、多阶段自动折栏与防拖动回弹正交路由。",
       "category": "productivity",
       "homepage": "https://excalidraw.com/",
       "repository": "https://github.com/huangrx6/pi-studio-plugins",
@@ -17,7 +17,9 @@
         "绘图",
         "diagram",
         "mermaid",
-        "excalidraw"
+        "excalidraw",
+        "sequence",
+        "时序图"
       ],
       "media": {
         "cover": {
@@ -84,10 +86,10 @@
       "icon": "assets/icon.png",
       "versions": [
         {
-          "version": "2.1.1",
+          "version": "2.2.0",
           "packagePath": "packages/excalidraw",
-          "sha256": "7318b01a329bf9dbeea6f34ed8b116b36bf0af19468d86cdfbc0f655ce4cb3d7",
-          "publishedAt": "2026-11-28T00:00:00.000Z"
+          "sha256": "0fe57ee04ca54a3b69b148b1d651b31726c726b28044da7c2795cb599afa8dd4",
+          "publishedAt": "2026-12-03T00:00:00.000Z"
         }
       ]
     },

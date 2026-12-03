@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const run = promisify(execFile);
 const emitter = fileURLToPath(new URL('./skills/diagram-authoring/scripts/emit_excalidraw.py', import.meta.url));
 const presets = ['fit', 'doc-inline', 'doc-wide', 'slide-16x9', 'print-a4-landscape'];
-const types = ['architecture', 'dependency', 'flow', 'state', 'network', 'mindmap'];
+const types = ['architecture', 'dependency', 'flow', 'state', 'sequence', 'network', 'mindmap'];
 const maxInputBytes = 2 * 1024 * 1024;
 const maxOutputBytes = 8 * 1024 * 1024;
 const pythonCommands = process.platform === 'win32'
@@ -27,7 +27,7 @@ const pythonEntry = [
 export const authoringParameters = {
   spec: {
     type: 'object',
-    description: 'The diagram-authoring specification. Use the bundled diagram-authoring skill references for node kinds, frameless shape:"icon", style.edges (rounded/curved/sharp/straight), groups, icons, and port hints.',
+    description: 'The diagram-authoring specification (7 types including native sequence). Use the bundled diagram-authoring skill references for node kinds, frameless shape:"icon", style.edges (rounded/curved/sharp/straight with elbowed/fixedSegments), multi-stage groups, icons, and port hints.',
     required: ['type', 'nodes', 'edges'],
     properties: {
       type: { enum: types },

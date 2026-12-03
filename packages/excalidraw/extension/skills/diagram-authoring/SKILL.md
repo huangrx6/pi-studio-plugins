@@ -2,9 +2,9 @@
 name: diagram-authoring
 description: >-
   Create editable technical diagrams from a structure-only spec: architecture,
-  dependencies, flows, states, topology, and mind maps — nodes and edges only,
+  dependencies, flows, states, sequences, topology, and mind maps — nodes and edges only,
   not data charts, gantt charts or UI mockups. Use when the user asks to
-  画架构图 / 画流程图 / 画依赖图 / 把说明画成图 / draw a system or flow diagram.
+  画架构图 / 画流程图 / 画时序图 / 画依赖图 / 把说明画成图 / draw a system, sequence or flow diagram.
   Scripts calculate layout and generate .excalidraw, .drawio or Mermaid .mmd files, with optional
   image exports. Do NOT use for decorative illustrations, posters, UI wireframes,
   slide decks, gantt charts / 甘特图排期, or organizing notes and release records.
@@ -16,13 +16,6 @@ compatibility: Requires Python 3.10+; PNG/SVG/PDF exports need a browser or draw
 把有依据的节点与关系写成规格，由脚本计算布局并输出可编辑源文件。
 默认用 Excalidraw；需要 draw.io 接手或 PDF 导出时用 draw.io；需要文本图或明确要求 Mermaid 时用 Mermaid。
 前两者共享结构和布局；Mermaid 使用自己的布局引擎。各后端的形状、约束和样式不同，不承诺无损切换。
-
-## 在 Pi Studio 默认实时工具面板绘制
-
-- **凡是在 Pi Studio 中绘制架构图、流程图、依赖图、状态图、网络拓扑或思维导图，只要 `excalidraw_draw` 工具可用，确认内容与配色后默认必须直接调用 `excalidraw_draw`**（传入 [diagram-authoring 规格](references/diagram-spec.md) 作为 `spec`，可选 `colors` 和 `library`）。不要先用 `bash` 写 `.diagram.json` / `.excalidraw` 文件打开静态预览来替代工具面板实时绘制。
-- **同一会话支持多个独立画板切换**：当同一个会话需要画多张彼此独立的图（如总览图与局部细节图）时，为 `spec.title` 指定新标题或传 `mode: "new"`，`excalidraw_draw` 会自动在该会话中新建一块独立画板并切换过去绘制，用户可在画板顶部随时切换各个画板；需要回到某块已有画板继续追加或修改时，用 `excalidraw_read` 查看 `boards` 清单并传入对应 `boardId`。
-- 调用 `excalidraw_draw` 后工具面板会自动打开，并在用户眼前用画笔实时逐笔画出图形、文字与连线。内部自动复用随包排版脚本，完整支持 `style.edges`（`rounded`/`curved`/`sharp`/`straight`）、无框 `shape: "icon"`、平行双向边错开与 `.excalidrawlib` 素材库（自动扫描 `~/.agent-skills/data/diagram-authoring/libraries/` 或通过 `library` 传入内联 JSON）。
-- **仅当用户明确要求** draw.io（`.drawio`）、Mermaid（`.mmd`）、或要求生成文件写入项目指定目录交付时，才执行下方的命令行 `scripts/` 流程将文件落盘。用户在工具面板看完实时绘制后，也可直接在画布工具栏导出可编辑 `.excalidraw` 文件。
 
 ## 用户决定内容与视觉
 
@@ -50,13 +43,11 @@ compatibility: Requires Python 3.10+; PNG/SVG/PDF exports need a browser or draw
    配色先看用户参考/品牌和当前图的作用，读 [自由配色](references/color-design.md)，用项目 `*.colors.json` 落实；
    不把旧方向当固定色板；默认中性节点与少量重点色，仅在有助理解时增加分类色。没有偏好时给出具体推荐。说明颜色如何分配到画布、节点、重点和分区，等待用户确认，再落实配色。仅需要比较时做小范围示意，不默认生成图片。
    分层/分区难辨时，可用 `by_group` 指定不同浅底色，独立于节点重点色；大面积纹理可能干扰连线，按实际效果选择实心底色（`style.fill: "solid"`）。
-   连线默认使用柔和圆角正交（`style.edges: "rounded"`）；流程/概念/汇报图需要更灵动时可选 `curved`（顺滑曲线）或 `straight`（无遮挡直连），严格蓝图/工程图可选 `sharp`（90° 直角）。
+   连线默认使用原生圆角正交（`style.edges: "rounded"`，Excalidraw 启用 `elbowed: true` 保证直线段与小圆角，不退化成波浪样条）；默认线型为清晰直线（`style.line: "straight"`），仅在用户明确要求手绘白板感时用 `sketch`/`rough`。流程/概念/汇报图需要更灵动时可选 `curved` 或 `straight`，严格蓝图可选 `sharp`。
    用户要求整块区域底色时，逐一核对涉及的分组都有填充，不能只给入口和基础设施上色；中间层的 neutral 名称不应使明确指定的区域配色失效。
    配色确认后，按需提交图标方案（Excalidraw 与 draw.io 均支持同一套 `.excalidrawlib` 素材库）：是否使用、实际素材来源/库名、节点覆盖清单与是否用无框 `shape: "icon"`（拓扑/设备图优先）、颜色处理；
    等待用户确认后才设置 icon。Mermaid 不支持图标，此节点说明为不适用；有图标诉求先解决后端选择。
-5. 适用节点均确认后：
-   - 如果当前后端为 Excalidraw 且 `excalidraw_draw` 工具可用，且用户没有要求仅写文件到目录，**优先直接构造符合契约的 `spec`（与 `colors`）调用 `excalidraw_draw` 打开工具面板实时逐笔绘制**，不要通过命令行写出文件代替工具面板绘制。
-   - 仅当使用命令行落盘（draw.io / Mermaid / 用户明确要求生成文件到指定目录）时，校验规格并运行 `python3 scripts/check_semantics.py`，对照来源处理语义提示；不自动删改事实。
+5. 适用节点均确认后，校验规格并运行 `python3 scripts/check_semantics.py`，对照来源处理语义提示；不自动删改事实。
    Mermaid 路径先读 [Mermaid 后端](references/mermaid-backend.md)：使用 `emit_mermaid.py`，再用 `check_mermaid.py` 做官方语法检查；不运行下面的几何/观看检查，完成后进入第 8 步。
    Excalidraw/draw.io 的 emit 会校验规格、计算布局、有限调参，再原子写入；有阻塞项时不写成品。
 6. 看诊断修复受影响的节点、标签、关系或分组，保留内容事实。先处理阻塞项，再看可读性和视觉。
@@ -64,7 +55,7 @@ compatibility: Requires Python 3.10+; PNG/SVG/PDF exports need a browser or draw
 7. 运行 `python3 scripts/check_presentation.py 成品 --preset 场景` 检查预计观看字号；
    生成器提示装不下时调整方向、拆视图或换观看场景，不缩字删边。默认不为验收额外导出 PNG/SVG；
    可在编辑器中目检，未做真实渲染检查时如实标明。需要导出时再检查实际渲染；能力边界见 [观看场景](references/output-presets.md)。
-   Excalidraw 密集图另跑 `python3 scripts/readable_routing.py 成品.excalidraw`，检查近距离平行线、实际交叉及标签到线/边框的间隔；它检查原生几何，不代替真实字体审查。
+   Excalidraw 密集图与多面板合成图另跑 `python3 scripts/readable_routing.py 成品.excalidraw`，检查近距离平行线、实际交叉、图标与文字重叠及标签到线/边框的间隔；它检查原生几何，不代替真实字体审查。
 8. 新建或更新原生图后运行 `python3 dev-tools/sync_exports.py 成品`：没有已有导出时不生成任何图片；
    有同名 PNG/SVG（Mermaid 同样适用，draw.io 还支持 PDF/JPG）则同步全部已有格式，失败要明确提示旧图未同步。
    用户本次要求的新格式用 `--format` 添加；没有导出需求时交付原生图，并简短提示“需要时可导出 PNG/SVG”，无需为此停下来追问。
@@ -93,6 +84,7 @@ python3 dev-tools/sync_exports.py /path/to/diagrams/system/system.drawio
 | `dependency` | 分层 | `TB` |
 | `flow` | 分层，处理环回边 | `TB` |
 | `state` | 分层，处理环回边；暂不支持自环 | `LR` |
+| `sequence` | 时间线（参与者横向 + 生命线竖直 + 消息按时间序逐行；支持自调用） | 不适用 |
 | `mindmap` | 径向 | 不适用 |
 | `network` | 力导向 | 不适用 |
 
@@ -100,13 +92,14 @@ python3 dev-tools/sync_exports.py /path/to/diagrams/system/system.drawio
 横向流水线、阶段推进、分支并排或 16:9 幻灯片优先 `LR`；纵向步骤、窄栏文档或移动端优先 `TB`。
 用户说“横着/竖着”时按其选择执行；拿不准可用 `python3 scripts/direction_preview.py` 对比，
 不要每次都落回 `flow`/`dependency` 的默认 `TB`。
-同一画布需要横竖混排时，用 `python3 scripts/compose_panels.py` 把独立面板拼起来；跨面板连线不自动生成。
+**连贯的单一端到端流程必须优先画成一张连通图**：用 `groups` 标明各阶段，引擎会自动做紧凑分层（Network Simplex）、Brandes-Köpf 四向对齐与菱形三顶点分流、源节点收紧、阶段层界隔离、同通道无交叉轨道排序、区域净空预留与低割边瓶颈自动折栏/折行，禁止为了躲交叉把一条完整流程切碎成多块孤立面板并手造“→ 接 ② / 来自 ①”伪桥接节点。
+仅在真正需要同画布横竖混排（如主流程 `LR` + 异常/部署视图 `TB`）或并列独立子图时，才用 `python3 scripts/compose_panels.py` 拼合（4 个以上面板优先 `layout: "grid"` 配 `columns: 2` 或单列 `align: "stretch"`）；跨面板连线不自动生成。
 
 | 后端 | 适用 | 当前边界 |
 | --- | --- | --- |
 | Excalidraw（默认） | 手绘感、图标、可编辑 JSON；可选 PNG/SVG | 编辑器可能重新折行；官方导出需要浏览器 |
 | draw.io | 工程图、原生形状、内联 `.excalidrawlib` 图标、多页 `.drawio`；可选 PNG/SVG/PDF | 八种形状（含无框 `icon`）；图标自动转内联 SVG；多页图片需指定页码，PDF 默认全页 |
-| Mermaid | 文本 `.mmd`；架构、依赖、流程、普通状态图；可选 PNG/SVG | 自有布局；不支持 icon/rank/pin；状态图转换限制见后端说明 |
+| Mermaid | 文本 `.mmd`；架构、依赖、流程、普通状态图、时序图；可选 PNG/SVG | 自有布局；不支持 icon/rank/pin；状态图与时序图转换限制见后端说明 |
 
 三后端都支持 `--colors 项目.colors.json`：任意颜色、节点角色/ID 分配、自由填充比例，
 可从网站、参考图、品牌或任意主色起步，详见 [自由配色](references/color-design.md)。

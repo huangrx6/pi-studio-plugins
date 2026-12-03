@@ -4,11 +4,11 @@
   "plugins": {
     "studio.excalidraw": {
       "packageDir": "packages/excalidraw",
-      "summary": "在聊天旁画出想法，接着编辑和导出。",
-      "description": "完全独立的实时画布插件：聊天绘图、手动画布和本地导出。支持架构图、依赖图、流程图、状态图、拓扑图及思维导图。",
+      "summary": "在聊天旁画出 7 类技术图（含时序图与多阶段流程），接着编辑和导出。",
+      "description": "完全独立的实时画布插件：聊天绘图、手动画布和本地导出。支持架构图、依赖图、流程图、状态图、时序图、拓扑图及思维导图，内置紧凑零交叉布局、多阶段自动折栏与防拖动回弹正交路由。",
       "homepage": "https://excalidraw.com/",
-      "keywords": ["画布", "绘图", "diagram", "mermaid", "excalidraw"],
-      "publishedAt": "2026-11-28T00:00:00.000Z",
+      "keywords": ["画布", "绘图", "diagram", "mermaid", "excalidraw", "sequence", "时序图"],
+      "publishedAt": "2026-12-03T00:00:00.000Z",
       "media": {
         "cover": {
           "dark": "previews/excalidraw-cover-dark.webp",

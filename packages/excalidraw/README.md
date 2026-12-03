@@ -17,7 +17,7 @@
 - **继续绘图**。发送「在这张图里加一个缓存节点，连到 API」。插件会读取已有图形，并在当前聊天的画布上添加新内容。
 - **接着手改**。绘制完成后，可在画布上调整形状、文字和连线。使用工具栏的「导出 Excalidraw 文件」保存可编辑副本。
 
-画布支持架构图、依赖图、流程图、状态图、拓扑图和思维导图。每段聊天的图形独立保存在本机，重启后打开对应聊天即可继续编辑。画布数据由 Studio 单独管理，安装包只分发代码、技能和资源。
+画布支持架构图、依赖图、流程图、状态图、时序图（`sequence`）、拓扑图和思维导图共 7 类技术图。每段聊天的图形独立保存在本机，重启后打开对应聊天即可继续编辑。画布数据由 Studio 单独管理，安装包只分发代码、技能和资源。
 
 ## 导入与技能
 
@@ -27,7 +27,10 @@
 | Mermaid | 在工具栏选择「从 Mermaid 导入」，粘贴支持的 Mermaid 图形并插入到画布。 |
 | `.drawio` | 在 Draw.io 中编辑。需要在工具面板继续时，可用同一份规格生成 `.excalidraw` 版。 |
 
-随包的 [`diagram-authoring`](extension/skills/diagram-authoring/SKILL.md) 与上游 `agent-skills` 仓库同名同源，包含完整脚本、参考文档、示例与跨后端 `.excalidrawlib` 图标支持（含 `style.edges` 圆角/曲线/直连、无框 `shape: "icon"` 与平行边错开）。聊天工具直接调用包内的 `emit_excalidraw.py`，因此和命令行生成共用规格、配色、图标、排版和校验。包内保留 Draw.io 和 Mermaid 后端，文件交付也可使用这份技能；后续直接替换该目录即可完成同步。
+随包的 [`diagram-authoring`](extension/skills/diagram-authoring/SKILL.md) 与上游 `agent-skills` 仓库同名同源，包含完整脚本、参考文档、7 类标准样例与跨后端 `.excalidrawlib` 图标支持：
+- **布局与正交路由**：集成 Gansner Network Simplex 紧凑分层、段级 Brandes-Köpf 四向对齐、菱形紧凑折行与三顶点分流、同通道零交叉轨道排序、低割边多阶段自动折栏，以及 Excalidraw 原生 `elbowed: true` + `fixedSegments` 锁定正交路由（拖动节点不散架）。
+- **视觉层级与多后端对齐**：三档语义边线宽、分支/长边标签贴近起点、不透明区域标题底板、画布感知图标题换行与无框 `shape: "icon"`；同步支持原生 `type: "sequence"` 时序图（Excalidraw / draw.io / Mermaid 三后端同源，含自调用与跨生命线净空避让）。
+- **同步方式**：聊天工具直接调用包内的 `emit_excalidraw.py`，与命令行生成共用规格、配色、图标、排版和校验；包内保留 Draw.io（含非矩形真实形状锁定子图标、参数化沿边标签与 PNG `IEND` 幂等修复）和 Mermaid 后端，后续用上游目录覆盖同步（保留 `LICENSE`）后在插件仓库根目录运行 `npm run build && npm test` 即可完成封装。
 
 聊天绘图走 Studio 本地工具和事件接口，安装后可直接使用。官方编辑器在 Studio 内运行，绘图无需连接 Excalidraw MCP 或 Excalidraw 网站。
 

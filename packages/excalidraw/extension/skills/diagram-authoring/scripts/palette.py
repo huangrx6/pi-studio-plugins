@@ -89,7 +89,7 @@ STYLE_AXES: dict[str, tuple[str, ...]] = {
     "edges": EDGE_ROUTING_STYLES,
 }
 STYLE_DEFAULT = {"fill": "hachure", "stroke": "shape", "corners": "shape",
-                 "line": "sketch", "icons": "auto", "edges": "rounded"}
+                 "line": "straight", "icons": "auto", "edges": "rounded"}
 
 
 def resolve_style(raw: dict | None) -> dict:
@@ -439,14 +439,8 @@ def hex_to_rgb(colour: str) -> tuple[int, int, int]:
 
 def _parse_hex(value: str) -> tuple[int, int, int]:
     text = value.lstrip("#")
-    if len(text) == 3:
-        text = "".join(ch * 2 for ch in text)
-    elif len(text) == 4:
-        text = "".join(ch * 2 for ch in text[:3])
-    elif len(text) == 8:
-        text = text[:6]
     if len(text) != 6:
-        raise ValueError(f"只接受 #RGB / #RGBA / #RRGGBB 形式，收到 {value!r}")
+        raise ValueError(f"只接受 #RRGGBB 形式，收到 {value!r}")
     try:
         return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
     except ValueError as error:

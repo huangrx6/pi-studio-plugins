@@ -4,8 +4,8 @@
   "files": [
     {
       "path": "diagram-authoring.mjs",
-      "sha256": "8160e45043ad1249afa2021f857d15e91ef47fb73a88948d130a4ac5b1f4a24b",
-      "size": 7532
+      "sha256": "c932236bd06d53a8abefef918b9f7c12464dec86ba1a410f34178d612fecbee2",
+      "size": 7619
     },
     {
       "path": "diagram.mjs",
@@ -19,7 +19,7 @@
     },
     {
       "path": "pi-studio.extension.json",
-      "sha256": "dc4a3d12a5dcc70f23d9749468df40a0e7c26ac1e4f36f0c4cdda4b0f020422c",
+      "sha256": "9d5c887455faf1896cbcc8f33ad290267ffd0c3257779e89c62853c9a1cf361f",
       "size": 1464
     },
     {
@@ -194,8 +194,8 @@
     },
     {
       "path": "skills/diagram-authoring/dev-tools/export_drawio.py",
-      "sha256": "68751ca1f9019dfd83363bd0c8f2c20159689d30bb4866e6c42de5f211bb1ac1",
-      "size": 20777
+      "sha256": "625b7cf416fba2dcc69ece24bd5dd9583c6f475197cc50a12d8ea64f2ccf4eec",
+      "size": 21863
     },
     {
       "path": "skills/diagram-authoring/dev-tools/export_excalidraw.py",
@@ -234,13 +234,13 @@
     },
     {
       "path": "skills/diagram-authoring/examples/architecture/diagram.drawio",
-      "sha256": "8907fb947f9dac4b4d925bbc23bb4cfe5c86a3db42cc33a4e3ec338ff94973d4",
-      "size": 4802
+      "sha256": "10d2a4fa61c28d82ab9ca9326f829d197e6b94ba3061fca680ae120c7f1324df",
+      "size": 4985
     },
     {
       "path": "skills/diagram-authoring/examples/architecture/diagram.excalidraw",
-      "sha256": "2ac9833f2188ba5fa4a4bd83886f7e285b28e5a12ea16cacd3ece79681762acb",
-      "size": 16562
+      "sha256": "3b45ee1d2f3e420e007a266929d9785d2c8d68a5fda32d13a52ccd83dc0d5abe",
+      "size": 17427
     },
     {
       "path": "skills/diagram-authoring/examples/architecture/drawio.png",
@@ -494,13 +494,13 @@
     },
     {
       "path": "skills/diagram-authoring/examples/dependency/diagram.drawio",
-      "sha256": "7ecc43f4ed7912f48c4672ca1fda7a994f9f78f2a99ed99be7281b36b51711dc",
-      "size": 4906
+      "sha256": "ca47ff4f2ea690e4cb9d5d63f73c548b7c1e9a138c3142cce1d446b568c9fe0c",
+      "size": 5055
     },
     {
       "path": "skills/diagram-authoring/examples/dependency/diagram.excalidraw",
-      "sha256": "ca0ad70f11af7ccf09eaf56fa7a0d05484d324e7f9baae3a6e4582bc9f4dcc07",
-      "size": 17085
+      "sha256": "d2df2e0b1db9a055ab1ffdac3effbd3a2a98d5dbc44b8c14efb10b0a0be00702",
+      "size": 17241
     },
     {
       "path": "skills/diagram-authoring/examples/dependency/drawio.png",
@@ -544,13 +544,13 @@
     },
     {
       "path": "skills/diagram-authoring/examples/flow/diagram.drawio",
-      "sha256": "263351220bf664069729fede352b4f2dad5cc572387bf8714dc8f0a4b96a429e",
-      "size": 4223
+      "sha256": "0082e9d21c6494d310de68afe46c9ff3f93c72b08ccb69e227c9260cb5fa25db",
+      "size": 4374
     },
     {
       "path": "skills/diagram-authoring/examples/flow/diagram.excalidraw",
-      "sha256": "a1311ad25ffbb1688854f255a4dae9abbb56215f2e0f34fd8698d7a3aadbf61d",
-      "size": 14504
+      "sha256": "7ac9e4535e405a4f367c5bd2862224ee6fdcf0330460d1355057205db1076bb5",
+      "size": 15030
     },
     {
       "path": "skills/diagram-authoring/examples/flow/drawio.png",
@@ -599,13 +599,13 @@
     },
     {
       "path": "skills/diagram-authoring/examples/mindmap/diagram.drawio",
-      "sha256": "0f75a1b736dbeb0a6cd14d0807e8bd5ac20a9ee6dfedffdd4b6101972858b374",
-      "size": 4710
+      "sha256": "14fd83a0b1cd9951f35b0156554f670f2a0f3d57b43bddf6de68786c91a69c5f",
+      "size": 4846
     },
     {
       "path": "skills/diagram-authoring/examples/mindmap/diagram.excalidraw",
-      "sha256": "9fe5d2036076a365a261aa67b7ecb60b5de7b6eca39f367c0c6eccdd1a6e099d",
-      "size": 14479
+      "sha256": "f0807327758c909c3cda3c0e42c123bf63acb5e2a04aa90e4f65f7df65b96f94",
+      "size": 14691
     },
     {
       "path": "skills/diagram-authoring/examples/mindmap/drawio.png",
@@ -649,13 +649,13 @@
     },
     {
       "path": "skills/diagram-authoring/examples/network/diagram.drawio",
-      "sha256": "72d4d292c0b9a8a0180a5f79613e0a1928608939ec8a0df28732f003f49d2407",
-      "size": 5564
+      "sha256": "4777170fcbd63097a6f0b30324c80dbd3cae7236209c349c0dc5928f635aca0d",
+      "size": 5781
     },
     {
       "path": "skills/diagram-authoring/examples/network/diagram.excalidraw",
-      "sha256": "fb884f798023c49bfb196c9d2e4bfef4b2111b92b2bcc881908d74ed2e1acb34",
-      "size": 20899
+      "sha256": "8058075f503ce44a2b0fb54604d732dc2c16eff935d0bcbb6389912fc3c200b9",
+      "size": 21164
     },
     {
       "path": "skills/diagram-authoring/examples/network/drawio.png",
@@ -819,8 +819,8 @@
     },
     {
       "path": "skills/diagram-authoring/examples/README.md",
-      "sha256": "49e65516214d0edf143d5ed78f70e04fdb841edaeb643184f3a12c0aa39cc826",
-      "size": 6392
+      "sha256": "6edaa61920b23b99a48c964fa3240c105bf3801ffa81837a6790e9fdcf9476d7",
+      "size": 7203
     },
     {
       "path": "skills/diagram-authoring/examples/regions/diagram-drawio-check.json",
@@ -888,14 +888,39 @@
       "size": 1068
     },
     {
+      "path": "skills/diagram-authoring/examples/sequence/diagram.drawio",
+      "sha256": "d7bf76025a9cfdcc156f24a0cecd3ec676c617848ed1629f861c32249489e077",
+      "size": 11187
+    },
+    {
+      "path": "skills/diagram-authoring/examples/sequence/diagram.excalidraw",
+      "sha256": "143626ada60ff0fd11999c6d9ff27e94fb08998ae29ae742669c965d2ccca443",
+      "size": 38458
+    },
+    {
+      "path": "skills/diagram-authoring/examples/sequence/excalidraw.png",
+      "sha256": "8ac5a000cb242609ea63ef7bcf2d7efb777400497724c4df26c868153c21f87e",
+      "size": 447238
+    },
+    {
+      "path": "skills/diagram-authoring/examples/sequence/mermaid.mmd",
+      "sha256": "e50368bea30025f87e73957f91a8eee37e89621e23a4d4a520609977edd02a3c",
+      "size": 1411
+    },
+    {
+      "path": "skills/diagram-authoring/examples/sequence/source.diagram.json",
+      "sha256": "73d9603b1e704d396a12de8a2f2ff2acc4ac9d0ddea7d0bd9f0eccb63bbb0465",
+      "size": 2057
+    },
+    {
       "path": "skills/diagram-authoring/examples/state/diagram.drawio",
-      "sha256": "2a829d861b31d78d50520d972ae4e6979edf6bc6391dfd9021656d71c47d0dde",
-      "size": 4499
+      "sha256": "c315e42dda281a508ad62520c26bf66336c978a142ce1d3ea459ea1ba560c853",
+      "size": 4675
     },
     {
       "path": "skills/diagram-authoring/examples/state/diagram.excalidraw",
-      "sha256": "59e52e9aebfa9bf509f5ba2fec3b9a96f1e74542568a9b3b63b2b077c9f3b9e1",
-      "size": 16428
+      "sha256": "2a3a835c98f4c0f3f9cba4a27a18fe163f16489d458db8c0a951723b4cbf7a52",
+      "size": 16640
     },
     {
       "path": "skills/diagram-authoring/examples/state/drawio.png",
@@ -944,8 +969,8 @@
     },
     {
       "path": "skills/diagram-authoring/README.md",
-      "sha256": "f2ff7450b0eaa7407c24552388cf04b86256d6bcaa97b25f7f5f62dd88e03f62",
-      "size": 11030
+      "sha256": "e0c4a74ec90a88f4ab3b97f2264bf566d659159bd352538058fe867b95d0f6a8",
+      "size": 12940
     },
     {
       "path": "skills/diagram-authoring/references/color-design.md",
@@ -964,33 +989,33 @@
     },
     {
       "path": "skills/diagram-authoring/references/diagram-spec.md",
-      "sha256": "96c254c20a53f42bc194759f19c61bc85c0ce8da290a8054571ddb89554d9494",
-      "size": 7293
+      "sha256": "9291274d4e3315a31bc46d8e21d05850912171504700e6dd07e52bb0534e14dc",
+      "size": 7479
     },
     {
       "path": "skills/diagram-authoring/references/drawio-backend.md",
-      "sha256": "f248f70315468f200a2f170d9647b5fafeb8ffbe5b66354d5f7492bdf9dab370",
-      "size": 5284
+      "sha256": "69f0545d7aaf2d9fd69012c1144c01c447bcd98587fe1747a221823211ab4cd0",
+      "size": 6396
     },
     {
       "path": "skills/diagram-authoring/references/excalidraw-backend.md",
-      "sha256": "75c91fbaf5e77feaeba6ab881c6ae8c4f3c4306c28681163230e2de8afc6d961",
-      "size": 4260
+      "sha256": "ac1c715951a07b883092a0eab24c917857280a5ec2d337571b0a37782f77a7aa",
+      "size": 4749
     },
     {
       "path": "skills/diagram-authoring/references/icons.md",
-      "sha256": "205619fd9cdeedd16746d64002f10ee39e906a9c39f86964760f8cfe155bf281",
-      "size": 3977
+      "sha256": "45a3fd0e1e862c2f85e21a893e29c48b06fd69830e9d1ec4b8e70439bba85e38",
+      "size": 4154
     },
     {
       "path": "skills/diagram-authoring/references/mermaid-backend.md",
-      "sha256": "3e845dcb6db3b8b8ea20333c0abeaa2ba78867361c3f2b3e77264bc4f012dc92",
-      "size": 5393
+      "sha256": "fff4d84524b63b2371d520535f3daddd03edd47a17c06a944ccb1fec62695e76",
+      "size": 5667
     },
     {
       "path": "skills/diagram-authoring/references/mixed-direction.md",
-      "sha256": "76a1c3d0055477666fd0bde3c5e0ae25baf8b69f5af15a83e37faedf8456fa43",
-      "size": 2423
+      "sha256": "d05cc079377efbf6c34d05a447a82b046e9a689537d68a6c8b6eacdba53b2e98",
+      "size": 3226
     },
     {
       "path": "skills/diagram-authoring/references/output-presets.md",
@@ -1009,13 +1034,13 @@
     },
     {
       "path": "skills/diagram-authoring/references/type-guides.md",
-      "sha256": "18a260ba578e6a4dec7c19e6009eabd8509d6012932bda6bc709187ae57f5927",
-      "size": 4919
+      "sha256": "6b46d52dc7f91986bdc0edcfd04ee035c15b56889555d6d8de71d05b3eef2f4d",
+      "size": 6736
     },
     {
       "path": "skills/diagram-authoring/references/validation.md",
-      "sha256": "d32716f391152fea8ef12ada742476a885202a837c0ebf166518376aca31acb5",
-      "size": 5621
+      "sha256": "7e325a01ba8b8ff2551ce951078c0f421a4d2b67bdf2dcba4f61a712b7709631",
+      "size": 5832
     },
     {
       "path": "skills/diagram-authoring/references/visual-design.md",
@@ -1034,8 +1059,8 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/check_layout.py",
-      "sha256": "cddd2808e6bcce984f0279cf0b1b2014838de35cd05f32fd23aebb59dd512647",
-      "size": 56477
+      "sha256": "1c42cb6a52d1a5e0508fb08605419747bc5b1eaa6084db3ae347a8b992ef61a4",
+      "size": 56633
     },
     {
       "path": "skills/diagram-authoring/scripts/check_mermaid.py",
@@ -1044,13 +1069,13 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/check_presentation.py",
-      "sha256": "4c1ff914b5ef7dbcce6d1eebf99a4375932423944d23838153e97905dd84bcaf",
-      "size": 8476
+      "sha256": "3684644ecc2cd5f7f03e1c45da6a2b84d91b310e69b34644fbf7a969c35eeef6",
+      "size": 8069
     },
     {
       "path": "skills/diagram-authoring/scripts/check_semantics.py",
-      "sha256": "58fc8a7fc32b439c9ac0aa779f747ff7406e75b2ad7f1f9213ef373979c13c25",
-      "size": 5861
+      "sha256": "b00026fdb36d13e24261142f5dada35325d76ff42bea7e5587a107239cc4c344",
+      "size": 6414
     },
     {
       "path": "skills/diagram-authoring/scripts/color_design.py",
@@ -1059,8 +1084,8 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/compose_panels.py",
-      "sha256": "2a240bc6dcdef911f21fc73530e39104693dc5487d25187687a798e3091ee473",
-      "size": 12810
+      "sha256": "065ebbcc81ca2e6061560f9f92543d03fc9d58276e31eea7ebd488c3a626b070",
+      "size": 16226
     },
     {
       "path": "skills/diagram-authoring/scripts/direction_preview.py",
@@ -1074,23 +1099,23 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/emit_drawio.py",
-      "sha256": "fceba7f48cc5cffda24b4e834c8ccc1465804acd99c867a0d760d5a195399eb0",
-      "size": 47051
+      "sha256": "bd10193ac3009d345308fb04656e2e57cfdacd0da8669f85972c88b8ecb94446",
+      "size": 62741
     },
     {
       "path": "skills/diagram-authoring/scripts/emit_excalidraw.py",
-      "sha256": "acdee1a0131c513314ae015411779ef6c7befb3c8ffec943c80fd4d8fd455f4c",
-      "size": 75260
+      "sha256": "2f27b1194954c1d6285eca75e074a81d8a1c1222ac73c0d9370c9cc631ae43c7",
+      "size": 83519
     },
     {
       "path": "skills/diagram-authoring/scripts/emit_mermaid.py",
-      "sha256": "caed26bb462df9902b7cfb16576de802971c5df7f48e95a556302d7e50e7541f",
-      "size": 9902
+      "sha256": "269478313f53d1bb4effb7341d7351879cefc8c488e85724e88ba7c853d25d9e",
+      "size": 12979
     },
     {
       "path": "skills/diagram-authoring/scripts/guide.py",
-      "sha256": "efa9f2bcbf0c5aca4631694237d6d0d2087b67ee394ab9375a690debbccdfb55",
-      "size": 12526
+      "sha256": "821235bf16d2395fb11c253545500f2fd160f7ccdaf8c1b10dc1b1e03d52cc18",
+      "size": 13101
     },
     {
       "path": "skills/diagram-authoring/scripts/icons_fetch.py",
@@ -1099,13 +1124,13 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/icons.py",
-      "sha256": "8e7e38872bd1368fb03a77b88bdd7038479f78fe984dcbe1e51bf3c36ccf8232",
-      "size": 35662
+      "sha256": "1c4759cef8c31038a7219fe4084570850181857aa840354cf68e8aa85712f71f",
+      "size": 35813
     },
     {
       "path": "skills/diagram-authoring/scripts/layout.py",
-      "sha256": "24ff42182bcefb903df35444d5a4c48b7ae21aab02328be1216b046cd9b64ee5",
-      "size": 214028
+      "sha256": "67cad1fc0772ea33788496b2f9cd39aa9ab14714b5f96a9283c543b5e25f047e",
+      "size": 284519
     },
     {
       "path": "skills/diagram-authoring/scripts/open_excalidraw_com.py",
@@ -1119,8 +1144,8 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/palette.py",
-      "sha256": "30963361e7c0635757a3cf2ccc4ea43a407e12d460a58406ca2a17ebcbf34528",
-      "size": 50873
+      "sha256": "7e29d530d51171db8705b0b5bf3e9ab7af76a6be9e9b0c262567174703db34d3",
+      "size": 50667
     },
     {
       "path": "skills/diagram-authoring/scripts/presentation.py",
@@ -1129,8 +1154,8 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/readable_routing.py",
-      "sha256": "1ed6f71415dfc39063d5e75cbe57b0a979ba529081bb1c1c2278cc5a466c645a",
-      "size": 19107
+      "sha256": "6c25ae67da6c57bfc9da59db25e6caa1fef958c2dd8f9f5cf15412667c4c36d9",
+      "size": 25547
     },
     {
       "path": "skills/diagram-authoring/scripts/scheme_preview.py",
@@ -1154,18 +1179,18 @@
     },
     {
       "path": "skills/diagram-authoring/scripts/text_metrics.py",
-      "sha256": "07d1baab776da301b02598b5c2f15985774f13c2be862ae4db8bb3348c2ac4d2",
-      "size": 17662
+      "sha256": "d938016331eb8ffe37c1d67590f93850675908d4fb84a42b9baae05f039c1971",
+      "size": 17848
     },
     {
       "path": "skills/diagram-authoring/scripts/validate_spec.py",
-      "sha256": "50fbed05aedcd9a336d631ffc49e10eba773c1f5652889b6305babd3ce3e7f8e",
-      "size": 18370
+      "sha256": "339340929139bd8a31d487c25acaae84a94b3d7084612084281baa93a36f0673",
+      "size": 18394
     },
     {
       "path": "skills/diagram-authoring/SKILL.md",
-      "sha256": "ccfe159ab9ddc8c50a8e89f53241c1693a15bc77a3b3044c0d53f344cdcaa08e",
-      "size": 16092
+      "sha256": "94b9cd3cbea247d9ada5059af1c42ba7b76b95ae2ec98c34d16da6176546c8ac",
+      "size": 14960
     },
     {
       "path": "ui/assets/abnfDiagram-VCTEODGH-DaARH3K-.js",
