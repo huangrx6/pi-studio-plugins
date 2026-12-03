@@ -9,6 +9,7 @@ import { parse as parseYaml } from 'yaml';
 import { htmlPreview } from './html-preview';
 import { previewColor, type Scheme } from './appearance';
 import { message, request, type Entry, type LocalAsset } from './bridge';
+import { normalizeDisplayMathForReader } from './math-markdown';
 import 'katex/dist/katex.min.css';
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'));
@@ -206,7 +207,7 @@ export function markdownComponents({
       if (className?.includes('language-math')) {
         const block = className.includes('math-display');
         return <span className={block ? 'math-block' : 'math-inline'}
-          dangerouslySetInnerHTML={{ __html: katex.renderToString(textOf(children), { ...MATH_SCOPE, displayMode: block }) }} />;
+          dangerouslySetInnerHTML={{ __html: katex.renderToString(textOf(children).trim(), { ...MATH_SCOPE, displayMode: block }) }} />;
       }
       return <code className={className} {...props}>{children}</code>;
     },
@@ -237,6 +238,7 @@ type ReaderProps = {
 export function MarkdownReader({ from, text, scheme, library, onLink, onHeadings }: ReaderProps) {
   const ref = useRef<HTMLElement>(null);
   const { body, properties, tags } = useMemo(() => fields(text), [text]);
+  const renderedBody = useMemo(() => normalizeDisplayMathForReader(body), [body]);
   const stats = useMemo(() => readingStats(body), [body]);
   const category = useMemo(() => {
     const parts = from.split('/').slice(0, -1);
@@ -270,7 +272,7 @@ export function MarkdownReader({ from, text, scheme, library, onLink, onHeadings
     <Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath, noteSyntax]}
       rehypePlugins={[[rehypeHighlight, { plainText: ['mermaid', 'math'] }]]}
       urlTransform={value => value.startsWith('notes-wiki:') || IMAGE.test(value) ? value : defaultUrlTransform(value)}
-      components={components}>{body}</Markdown>
+      components={components}>{renderedBody}</Markdown>
   </article>;
 }
 

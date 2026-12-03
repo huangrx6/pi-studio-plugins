@@ -150,9 +150,9 @@ export function NotesTree(props: Props) {
           <span className="section-count" aria-hidden="true">{folderCounts.get(entry.path)}</span>
         )}
         <span className="tree-row-actions">
-          {isFolder && <IconButton className="tree-action" label={'在 ' + entry.name + ' 新建'}
+          {isFolder && <IconButton className="tree-action" label="新建"
             onClick={() => props.onNew(entry.path)}><Plus size="var(--icon-sm)" /></IconButton>}
-          <IconButton className="tree-action" label={entry.name + ' 更多操作'}
+          <IconButton className="tree-action" label="更多操作"
             onClick={event => {
               event.stopPropagation();
               const rect = event.currentTarget.getBoundingClientRect();

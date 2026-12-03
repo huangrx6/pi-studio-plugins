@@ -275,6 +275,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     if (!current || current.text === current.note.text) return;
     const { note, text } = current;
     void request('writeDraft', { library: library.id, path: note.path, text, revision: note.revision })
+      .then(() => setError(''))
       .catch(reason => setError(message(reason)));
   }, [library.id]);
 

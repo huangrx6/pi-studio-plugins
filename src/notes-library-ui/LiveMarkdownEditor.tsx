@@ -16,10 +16,12 @@ import { splitFrontmatter } from './markdown-blocks';
 import {
   createTyporaCodeBlock,
   createTyporaImage,
+  createTyporaInlineMath,
   normalizeDisplayMathForEditor,
   restoreDisplayMathFromEditor,
   type TyporaRenderContext,
 } from './TyporaNodes';
+import { containsMathSyntax } from './math-markdown';
 
 export type LiveMarkdownEditorProps = {
   from: string;
@@ -249,6 +251,7 @@ export function LiveMarkdownEditor({
 
   const slashRef = useRef<SlashPopup | null>(null);
   slashRef.current = slash;
+  const editorRef = useRef<Editor | null>(null);
 
   const extensions = useMemo(() => [
     StarterKit.configure({
@@ -260,6 +263,7 @@ export function LiveMarkdownEditor({
       },
     }),
     createTyporaCodeBlock(renderContextRef),
+    createTyporaInlineMath(),
     TaskList,
     TaskItem.configure({ nested: true }),
     TableKit.configure({
@@ -267,7 +271,7 @@ export function LiveMarkdownEditor({
     }),
     createTyporaImage(renderContextRef),
     Placeholder.configure({
-      placeholder: '开始写作… 输入 # 标题、**加粗**、- [ ] 待办，或键入 / 插入块',
+      placeholder: '开始写作… 输入 # 标题、**加粗**、$公式$、- [ ] 待办，或键入 / 插入块',
     }),
     Markdown,
   ], []);
@@ -403,6 +407,29 @@ export function LiveMarkdownEditor({
         }
         return false;
       },
+      handlePaste: (view, event) => {
+        const ed = editorRef.current;
+        if (!ed || !ed.isEditable || !ed.markdown) return false;
+        if (view.state.selection.$from.parent.type.spec.code) return false;
+        const plain = event.clipboardData?.getData('text/plain') ?? '';
+        if (!plain || !containsMathSyntax(plain)) return false;
+        const html = event.clipboardData?.getData('text/html') ?? '';
+        const hasRichHtml = /<(?:table|img|a\s|ul|ol|h[1-6]|blockquote)\b/i.test(html);
+        if (hasRichHtml) return false;
+
+        const normalized = normalizeDisplayMathForEditor(plain);
+        const parsedDoc = ed.markdown.parse(normalized);
+        const nodes = Array.isArray(parsedDoc?.content) ? parsedDoc.content : [];
+        if (nodes.length === 0) return false;
+
+        event.preventDefault();
+        if (nodes.length === 1 && nodes[0]?.type === 'paragraph' && Array.isArray(nodes[0].content)) {
+          ed.commands.insertContent(nodes[0].content);
+        } else {
+          ed.commands.insertContent(nodes);
+        }
+        return true;
+      },
       handleClick: (_view, _pos, event) => {
         const anchor = (event.target as HTMLElement | null)?.closest('a');
         if (anchor && (event.metaKey || event.ctrlKey || readOnly)) {
@@ -417,6 +444,7 @@ export function LiveMarkdownEditor({
       },
     },
     onCreate: ({ editor: ed }) => {
+      editorRef.current = ed;
       syncHeadingsFromEditor(ed, onHeadingsRef.current);
       if (autoFocusEmpty && !text.trim()) {
         requestAnimationFrame(() => ed.commands.focus('end'));
@@ -450,7 +478,8 @@ export function LiveMarkdownEditor({
     },
   });
 
-  // Keep readOnly synchronized
+  // Keep ref & readOnly synchronized
+  editorRef.current = editor;
   useEffect(() => {
     if (editor && editor.isEditable === readOnly) {
       editor.setEditable(!readOnly);
@@ -631,6 +660,24 @@ export function LiveMarkdownEditor({
                 onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={14} /></button>
               <button type="button" className={editor.isActive('code') ? 'is-active' : ''} title="行内代码 (⌘E)"
                 onClick={() => editor.chain().focus().toggleCode().run()}><Code size={14} /></button>
+              <button
+                type="button"
+                title="转为行内公式 ($...$)"
+                onClick={() => {
+                  const { from: selFrom, to: selTo } = editor.state.selection;
+                  const raw = editor.state.doc.textBetween(selFrom, selTo, ' ').trim();
+                  const stripped = raw.replace(/^\$\$?/, '').replace(/\$\$?$/, '').trim();
+                  if (!stripped) return;
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContentAt({ from: selFrom, to: selTo }, {
+                      type: 'inlineMath',
+                      attrs: { latex: stripped, doubleDollar: false },
+                    })
+                    .run();
+                }}
+              ><Sigma size={14} /></button>
               <button type="button" className={editor.isActive('link') ? 'is-active' : ''} title="链接"
                 onClick={() => setLinkDraft(String(editor.getAttributes('link').href || ''))}><Link2 size={14} /></button>
               <span className="typora-bubble-sep" aria-hidden="true" />

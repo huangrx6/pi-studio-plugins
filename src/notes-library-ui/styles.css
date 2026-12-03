@@ -139,6 +139,14 @@ svg { flex: none; }
   visibility: visible;
   transition: opacity 100ms ease 260ms, visibility 0ms linear 260ms;
 }
+/* Right-align tooltips near panel right edges so overflow:auto never clips them */
+.tree-action[data-tooltip]::after,
+.sidebar-title .icon-button[data-tooltip]::after,
+.toolbar-actions .toolbar-group:last-child .icon-button:last-child[data-tooltip]::after {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  transform: none;
+}
 
 .knowledge-app {
   --reading-bg: var(--bg);
@@ -2110,6 +2118,81 @@ kbd {
 .typora-visual-source {
   border-top: 1px solid var(--divider);
   background: color-mix(in srgb, var(--text) 3%, var(--bg));
+}
+
+/* Inline LaTeX Math ($...$ and inline $$...$$) */
+.typora-inline-math {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: baseline;
+  border-radius: 5px;
+  padding: 0 3px;
+  margin: 0 1px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.typora-inline-math.is-clickable {
+  cursor: pointer;
+}
+
+.typora-inline-math.is-clickable:hover {
+  background: color-mix(in srgb, var(--accent, var(--text)) 10%, transparent);
+}
+
+.typora-inline-math.is-selected {
+  background: color-mix(in srgb, var(--accent, var(--text)) 14%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent, var(--text)) 45%, transparent);
+}
+
+.typora-inline-math.is-editing {
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  background: color-mix(in srgb, var(--text) 6%, var(--reading-bg, var(--bg)));
+  border: 1px solid color-mix(in srgb, var(--accent, var(--border)) 48%, var(--border));
+  box-shadow: 0 1px 4px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 32%));
+}
+
+.typora-inline-math-delim {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  color: var(--muted);
+  user-select: none;
+}
+
+.typora-inline-math-input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.88em;
+  line-height: 1.45;
+  padding: 0 2px;
+  min-width: 36px;
+}
+
+.typora-inline-math-preview {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-floating, var(--surface));
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.typora-inline-math-raw {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: var(--muted);
 }
 
 /* Inline Local & Remote Images */

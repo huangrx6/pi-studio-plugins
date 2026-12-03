@@ -1,6 +1,8 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { InputRule, Node, textblockTypeInputRule } from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
 import Image from '@tiptap/extension-image';
+import { TextSelection } from '@tiptap/pm/state';
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -11,6 +13,23 @@ import katex from 'katex';
 import { Check, Code2, Copy, Eye } from 'lucide-react';
 import { request, type LocalAsset } from './bridge';
 import type { Scheme } from './appearance';
+import {
+  findInlineMathStart,
+  matchInlineMathAtEnd,
+  matchInlineMathAtStart,
+  normalizeDisplayMathForEditor,
+  restoreDisplayMathFromEditor,
+} from './math-markdown';
+
+export { normalizeDisplayMathForEditor, restoreDisplayMathFromEditor };
+
+const KATEX_OPTIONS = {
+  trust: false,
+  maxExpand: 160,
+  maxSize: 14,
+  strict: 'ignore',
+  throwOnError: false,
+} as const;
 
 const LANGUAGES = [
   { value: '', label: '纯文本' },
@@ -40,66 +59,6 @@ let mermaidLoader: Promise<typeof import('mermaid')['default']> | null = null;
 function loadMermaid() {
   if (!mermaidLoader) mermaidLoader = import('mermaid').then((mod) => mod.default);
   return mermaidLoader;
-}
-
-/**
- * Convert standalone `$$\n...\n$$` display-math blocks into fenced `math` code
- * blocks before TipTap Markdown parsing, and convert them back on serialize so
- * saved `.md` files remain 100% standard LaTeX Markdown.
- */
-export function normalizeDisplayMathForEditor(markdown: string): string {
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  const out: string[] = [];
-  let inFence = false;
-  let fenceChar = '';
-  let fenceLen = 0;
-
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = marker[0];
-        fenceLen = marker.length;
-      } else if (marker[0] === fenceChar && marker.length >= fenceLen && /^\s*(?:`{3,}|~{3,})\s*$/.test(line)) {
-        inFence = false;
-        fenceChar = '';
-        fenceLen = 0;
-      }
-      out.push(line);
-      i += 1;
-      continue;
-    }
-    if (!inFence && /^\s*\$\$\s*$/.test(line)) {
-      let end = -1;
-      for (let j = i + 1; j < lines.length; j += 1) {
-        if (/^\s*\$\$\s*$/.test(lines[j])) {
-          end = j;
-          break;
-        }
-      }
-      if (end !== -1) {
-        out.push('```math');
-        for (let k = i + 1; k < end; k += 1) out.push(lines[k]);
-        out.push('```');
-        i = end + 1;
-        continue;
-      }
-    }
-    out.push(line);
-    i += 1;
-  }
-  return out.join('\n');
-}
-
-export function restoreDisplayMathFromEditor(markdown: string): string {
-  return markdown.replace(
-    /^```(?:math|latex|katex)\n([\s\S]*?)^```$/gm,
-    (_full, expr: string) => `$$\n${expr.replace(/\n$/, '')}\n$$`,
-  );
 }
 
 function MermaidDiagram({ code, scheme }: { code: string; scheme: Scheme }) {
@@ -160,9 +119,8 @@ function KatexFormula({ code }: { code: string }) {
     try {
       return {
         html: katex.renderToString(trimmed, {
+          ...KATEX_OPTIONS,
           displayMode: true,
-          throwOnError: false,
-          strict: 'ignore',
         }),
         error: '',
       };
@@ -180,7 +138,7 @@ function KatexFormula({ code }: { code: string }) {
   return <div className="typora-katex-output" dangerouslySetInnerHTML={{ __html: rendered.html }} />;
 }
 
-function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extension }: NodeViewProps) {
+function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extension, getPos }: NodeViewProps) {
   const language = String(node.attrs.language || '').toLowerCase();
   const textContent = node.textContent;
   const isMermaid = language === 'mermaid';
@@ -191,11 +149,61 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
 
   const scheme: Scheme = extension.options.renderContextRef?.current?.scheme ?? 'dark';
 
-  // Auto-open code drawer when cursor enters a visual block, collapse when empty/blurred
+  // True Typora behavior: open source drawer when caret enters, collapse cleanly when caret leaves
+  useEffect(() => {
+    if (!isVisual) return;
+    const syncCursor = () => {
+      const pos = typeof getPos === 'function' ? getPos() : undefined;
+      if (typeof pos !== 'number') return;
+      const { from, to } = editor.state.selection;
+      const inside = from >= pos && to <= pos + node.nodeSize;
+      if (inside) {
+        setEditingVisual(true);
+      } else if (node.textContent.trim()) {
+        setEditingVisual(false);
+      }
+    };
+    const handleBlur = () => {
+      if (node.textContent.trim()) setEditingVisual(false);
+    };
+    syncCursor();
+    editor.on('selectionUpdate', syncCursor);
+    editor.on('blur', handleBlur);
+    return () => {
+      editor.off('selectionUpdate', syncCursor);
+      editor.off('blur', handleBlur);
+    };
+  }, [editor, getPos, isVisual, node]);
+
   useEffect(() => {
     if (!isVisual) return;
     if (selected) setEditingVisual(true);
   }, [isVisual, selected]);
+
+  function toggleVisualEditor() {
+    const showCode = editingVisual || !textContent.trim();
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (!showCode) {
+      setEditingVisual(true);
+      if (editor.isEditable && typeof pos === 'number') {
+        requestAnimationFrame(() => {
+          editor.chain().focus().setTextSelection(pos + 1 + node.content.size).run();
+        });
+      }
+      return;
+    }
+    if (!textContent.trim()) return;
+    setEditingVisual(false);
+    if (typeof pos === 'number') {
+      const afterPos = pos + node.nodeSize;
+      const nextNode = editor.state.doc.nodeAt(afterPos);
+      if (nextNode && nextNode.type.name === 'paragraph') {
+        editor.chain().focus().setTextSelection(afterPos + 1).run();
+      } else {
+        editor.chain().insertContentAt(afterPos, { type: 'paragraph' }).setTextSelection(afterPos + 1).focus().run();
+      }
+    }
+  }
 
   function copyCode() {
     const el = document.createElement('textarea');
@@ -220,16 +228,16 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
         <div
           className="typora-visual-preview"
           contentEditable={false}
-          onClick={() => setEditingVisual((v) => !v)}
-          title={showCode ? '点击收起源码' : '点击编辑源码'}
+          onClick={toggleVisualEditor}
+          title={showCode ? '点击收起源码 (Esc / ⌘↩)' : '点击编辑源码'}
         >
           <div className="typora-visual-actions" onClick={(e) => e.stopPropagation()}>
             <span className="typora-visual-badge">{isMath ? 'LaTeX' : 'Mermaid'}</span>
             <button
               type="button"
               className="typora-code-btn"
-              onClick={() => setEditingVisual((v) => !v)}
-              title={showCode ? '收起源码' : '编辑源码'}
+              onClick={toggleVisualEditor}
+              title={showCode ? '收起源码 (Esc / ⌘↩)' : '编辑源码'}
             >
               {showCode ? <Eye size={13} /> : <Code2 size={13} />}
               <span>{showCode ? '预览' : '编辑'}</span>
@@ -280,6 +288,16 @@ export function createTyporaCodeBlock(renderContextRef: { current: TyporaRenderC
         renderContextRef,
       };
     },
+    addInputRules() {
+      return [
+        ...(this.parent?.() ?? []),
+        textblockTypeInputRule({
+          find: /^\$\$\s$/,
+          type: this.type,
+          getAttributes: () => ({ language: 'math' }),
+        }),
+      ];
+    },
     addKeyboardShortcuts() {
       return {
         ...this.parent?.(),
@@ -287,10 +305,400 @@ export function createTyporaCodeBlock(renderContextRef: { current: TyporaRenderC
           if (!this.editor.isActive('codeBlock')) return false;
           return this.editor.commands.insertContent('  ');
         },
+        'Mod-Enter': () => {
+          if (!this.editor.isActive('codeBlock')) return false;
+          const { state } = this.editor;
+          const { $from } = state.selection;
+          const afterPos = $from.after();
+          const nextNode = state.doc.nodeAt(afterPos);
+          if (nextNode && nextNode.type.name === 'paragraph') {
+            return this.editor.commands.setTextSelection(afterPos + 1);
+          }
+          return this.editor
+            .chain()
+            .insertContentAt(afterPos, { type: 'paragraph' })
+            .setTextSelection(afterPos + 1)
+            .run();
+        },
+        Escape: () => {
+          if (!this.editor.isActive('codeBlock')) return false;
+          const lang = String(this.editor.getAttributes('codeBlock').language || '').toLowerCase();
+          if (!['math', 'latex', 'katex', 'mermaid'].includes(lang)) return false;
+          const { state } = this.editor;
+          const { $from } = state.selection;
+          const afterPos = $from.after();
+          const nextNode = state.doc.nodeAt(afterPos);
+          if (nextNode && nextNode.type.name === 'paragraph') {
+            return this.editor.commands.setTextSelection(afterPos + 1);
+          }
+          return this.editor
+            .chain()
+            .insertContentAt(afterPos, { type: 'paragraph' })
+            .setTextSelection(afterPos + 1)
+            .run();
+        },
+        Enter: () => {
+          const { state, view } = this.editor;
+          const { selection } = state;
+          if (!selection.empty) return false;
+          const { $from } = selection;
+          if ($from.parent.type.name !== 'paragraph') return false;
+
+          const trimmed = $from.parent.textContent.trim();
+          const atParagraphEnd = $from.parentOffset === $from.parent.content.size;
+          const codeBlockType = this.type;
+          const paragraphType = state.schema.nodes.paragraph;
+          if (!codeBlockType || !paragraphType) return false;
+
+          // 1. Standalone `$$` on a line + Enter
+          if (trimmed === '$$' && atParagraphEnd) {
+            // Check if a preceding sibling paragraph holds the opening `$$`
+            // (handles multi-paragraph `$$` / formula / `$$` input cleanly)
+            const container = $from.node($from.depth - 1);
+            const curIndex = $from.index($from.depth - 1);
+            const containerStart = $from.depth > 1 ? $from.start($from.depth - 1) : 0;
+
+            let openIndex = -1;
+            const searchFloor = Math.max(0, curIndex - 30);
+            for (let idx = curIndex - 1; idx >= searchFloor; idx -= 1) {
+              const sibling = container.child(idx);
+              if (sibling.type.name === 'codeBlock') break;
+              if (sibling.type.name === 'paragraph' && sibling.textContent.trim() === '$$') {
+                openIndex = idx;
+                break;
+              }
+            }
+
+            if (openIndex !== -1 && openIndex < curIndex - 1) {
+              const collectedLines: string[] = [];
+              let validRange = true;
+              for (let idx = openIndex + 1; idx < curIndex; idx += 1) {
+                const sibling = container.child(idx);
+                if (sibling.type.name !== 'paragraph') {
+                  validRange = false;
+                  break;
+                }
+                collectedLines.push(sibling.textContent);
+              }
+              const joined = collectedLines.join('\n').trim();
+              if (validRange && joined.length > 0) {
+                let openPos = containerStart;
+                for (let idx = 0; idx < openIndex; idx += 1) {
+                  openPos += container.child(idx).nodeSize;
+                }
+                const closeEnd = $from.after();
+                const mathNode = codeBlockType.create({ language: 'math' }, state.schema.text(joined));
+                const nextParagraph = paragraphType.create();
+                const tr = state.tr.replaceWith(openPos, closeEnd, [mathNode, nextParagraph]);
+                tr.setSelection(TextSelection.near(tr.doc.resolve(openPos + mathNode.nodeSize + 1)));
+                view.dispatch(tr);
+                return true;
+              }
+            }
+
+            // Otherwise open a new math display block and focus inside it
+            const blockStart = $from.before();
+            const blockEnd = $from.after();
+            const mathNode = codeBlockType.create({ language: 'math' });
+            const tr = state.tr.replaceWith(blockStart, blockEnd, mathNode);
+            tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + 1)));
+            view.dispatch(tr);
+            return true;
+          }
+
+          // 2. Standalone single-line `$$formula$$` + Enter
+          if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
+            const matched = matchInlineMathAtStart(trimmed);
+            if (matched && matched.doubleDollar && matched.raw === trimmed) {
+              const blockStart = $from.before();
+              const blockEnd = $from.after();
+              const mathNode = codeBlockType.create(
+                { language: 'math' },
+                state.schema.text(matched.latex),
+              );
+              const nextParagraph = paragraphType.create();
+              const tr = state.tr.replaceWith(blockStart, blockEnd, [mathNode, nextParagraph]);
+              tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + mathNode.nodeSize + 1)));
+              view.dispatch(tr);
+              return true;
+            }
+          }
+
+          return false;
+        },
       };
     },
     addNodeView() {
       return ReactNodeViewRenderer(TyporaCodeBlockView);
+    },
+  });
+}
+
+function TyporaInlineMathView({ node, updateAttributes, deleteNode, selected, editor, getPos }: NodeViewProps) {
+  const latex = String(node.attrs.latex || '');
+  const doubleDollar = Boolean(node.attrs.doubleDollar);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(latex);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDraft(latex);
+  }, [latex]);
+
+  useEffect(() => {
+    if (editing) {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+    }
+  }, [editing]);
+
+  const renderedHtml = useMemo(() => {
+    const source = (editing ? draft : latex).trim();
+    if (!source) return '';
+    try {
+      return katex.renderToString(source, { ...KATEX_OPTIONS, displayMode: false });
+    } catch {
+      return '';
+    }
+  }, [draft, editing, latex]);
+
+  function finishEditing(commit: boolean) {
+    setEditing(false);
+    if (commit) {
+      const next = draft.trim();
+      if (!next) {
+        deleteNode();
+        editor.commands.focus();
+        return;
+      }
+      if (next !== latex) {
+        updateAttributes({ latex: next });
+      }
+    } else {
+      setDraft(latex);
+    }
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (typeof pos === 'number') {
+      editor.chain().focus().setTextSelection(pos + node.nodeSize).run();
+    } else {
+      editor.commands.focus();
+    }
+  }
+
+  const delimiter = doubleDollar ? '$$' : '$';
+
+  if (editing && editor.isEditable) {
+    return (
+      <NodeViewWrapper
+        as="span"
+        className="typora-inline-math is-editing"
+        contentEditable={false}
+        onMouseDown={(event: MouseEvent) => event.stopPropagation()}
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <span className="typora-inline-math-delim">{delimiter}</span>
+        <input
+          ref={inputRef}
+          type="text"
+          className="typora-inline-math-input"
+          aria-label="编辑行内 LaTeX 公式"
+          spellCheck={false}
+          value={draft}
+          size={Math.max(4, Math.min(48, draft.length + 1))}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => finishEditing(true)}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter' || event.key === 'Tab') {
+              event.preventDefault();
+              finishEditing(true);
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              finishEditing(false);
+            } else if (event.key === 'Backspace' && draft === '') {
+              event.preventDefault();
+              setEditing(false);
+              deleteNode();
+              editor.commands.focus();
+            }
+          }}
+        />
+        <span className="typora-inline-math-delim">{delimiter}</span>
+        {renderedHtml && (
+          <span
+            className="typora-inline-math-preview"
+            aria-hidden="true"
+            dangerouslySetInnerHTML={{ __html: renderedHtml }}
+          />
+        )}
+      </NodeViewWrapper>
+    );
+  }
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`typora-inline-math${selected ? ' is-selected' : ''}${editor.isEditable ? ' is-clickable' : ''}`}
+      contentEditable={false}
+      title={editor.isEditable ? `${delimiter}${latex}${delimiter}（点击编辑公式）` : undefined}
+      onClick={(event: MouseEvent) => {
+        if (!editor.isEditable) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setDraft(latex);
+        setEditing(true);
+      }}
+    >
+      {renderedHtml ? (
+        <span className="math-inline" dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+      ) : (
+        <span className="typora-inline-math-raw">{delimiter}{latex}{delimiter}</span>
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+export function createTyporaInlineMath() {
+  return Node.create({
+    name: 'inlineMath',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+
+    addAttributes() {
+      return {
+        latex: { default: '' },
+        doubleDollar: { default: false },
+      };
+    },
+
+    parseHTML() {
+      return [
+        {
+          tag: 'span[data-inline-math]',
+          getAttrs: (element) => {
+            if (!(element instanceof HTMLElement)) return false;
+            return {
+              latex: element.getAttribute('data-latex') ?? element.textContent ?? '',
+              doubleDollar: element.getAttribute('data-double-dollar') === 'true',
+            };
+          },
+        },
+      ];
+    },
+
+    renderHTML({ HTMLAttributes, node }) {
+      const latex = String(node.attrs.latex ?? '');
+      const doubleDollar = Boolean(node.attrs.doubleDollar);
+      const delim = doubleDollar ? '$$' : '$';
+      return [
+        'span',
+        {
+          ...HTMLAttributes,
+          'data-inline-math': '',
+          'data-latex': latex,
+          'data-double-dollar': doubleDollar ? 'true' : 'false',
+        },
+        `${delim}${latex}${delim}`,
+      ];
+    },
+
+    markdownTokenName: 'inlineMath',
+
+    markdownTokenizer: {
+      name: 'inlineMath',
+      level: 'inline' as const,
+      start(src: string) {
+        return findInlineMathStart(src);
+      },
+      tokenize(src: string) {
+        const matched = matchInlineMathAtStart(src);
+        if (!matched) return undefined;
+        return {
+          type: 'inlineMath',
+          raw: matched.raw,
+          latex: matched.latex,
+          doubleDollar: matched.doubleDollar,
+        };
+      },
+    },
+
+    parseMarkdown(token) {
+      return {
+        type: 'inlineMath',
+        attrs: {
+          latex: String(token.latex ?? ''),
+          doubleDollar: Boolean(token.doubleDollar),
+        },
+      };
+    },
+
+    renderMarkdown(node) {
+      const latex = String(node.attrs?.latex ?? '');
+      return node.attrs?.doubleDollar ? `$$${latex}$$` : `$${latex}$`;
+    },
+
+    addInputRules() {
+      return [
+        new InputRule({
+          find: (text: string) => {
+            const matched = matchInlineMathAtEnd(text);
+            if (!matched) return null;
+            return {
+              index: matched.start,
+              text: matched.raw,
+              data: {
+                latex: matched.latex,
+                doubleDollar: matched.doubleDollar,
+              },
+            };
+          },
+          handler: ({ state, range, match }) => {
+            const { tr } = state;
+            const $from = tr.doc.resolve(range.from);
+            if ($from.parent.type.spec.code) return null;
+
+            const data = (match as unknown as { data?: { latex?: string; doubleDollar?: boolean } }).data;
+            const latex = String(data?.latex ?? '').trim();
+            const doubleDollar = Boolean(data?.doubleDollar);
+            if (!latex) return null;
+
+            // Standalone `$$formula$$` in a top-level paragraph -> centered display math block
+            const textBefore = $from.parent.textContent.slice(0, Math.max(0, range.from - $from.start()));
+            const textAfter = $from.parent.textContent.slice(Math.max(0, range.to - $from.start()));
+            const codeBlockType = state.schema.nodes.codeBlock;
+            const paragraphType = state.schema.nodes.paragraph;
+            if (
+              doubleDollar
+              && $from.parent.type.name === 'paragraph'
+              && $from.depth === 1
+              && textBefore.trim() === ''
+              && textAfter.trim() === ''
+              && codeBlockType
+              && paragraphType
+            ) {
+              const blockStart = $from.before();
+              const blockEnd = $from.after();
+              const mathNode = codeBlockType.create({ language: 'math' }, state.schema.text(latex));
+              const nextParagraph = paragraphType.create();
+              tr.replaceWith(blockStart, blockEnd, [mathNode, nextParagraph]);
+              tr.setSelection(TextSelection.near(tr.doc.resolve(blockStart + mathNode.nodeSize + 1)));
+              return;
+            }
+
+            // Otherwise insert rendered inline math node
+            const inlineNode = this.type.create({ latex, doubleDollar });
+            tr.replaceWith(range.from, range.to, inlineNode);
+          },
+        }),
+      ];
+    },
+
+    addNodeView() {
+      return ReactNodeViewRenderer(TyporaInlineMathView);
     },
   });
 }
