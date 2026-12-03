@@ -8,7 +8,7 @@ const sectionFilter = { type: 'string', enum: sections.map(section => section.id
 const relativePath = { type: 'string', description: 'File path relative to the selected Notes Library root.' };
 
 function desktop() {
-  const { BrowserWindow, dialog, shell } = require('electron');
+  const { BrowserWindow, clipboard, dialog, shell } = require('electron');
   return {
     async chooseDirectory() {
       const parent = BrowserWindow.getFocusedWindow();
@@ -18,6 +18,8 @@ function desktop() {
     },
     trashItem: file => shell.trashItem(file),
     openPath: file => shell.openPath(file),
+    showItemInFolder: file => shell.showItemInFolder(file),
+    writeClipboard: text => clipboard.writeText(String(text ?? '')),
     openExternal: url => shell.openExternal(url),
   };
 }
@@ -146,6 +148,8 @@ export async function activate({ dataDirectory }, native = desktop) {
         case 'backlinks': return await store.backlinks(path, { library, signal: context.signal });
         case 'asset': return await store.asset(params);
         case 'openFile': return await store.openFile(params, target => native().openPath(target));
+        case 'revealFile': return await store.revealFile(params, target => native().showItemInFolder(target));
+        case 'copyFullPath': return await store.copyFullPath(params, text => native().writeClipboard(text));
         case 'openLink': {
           let url;
           try { url = new URL(params.url); } catch { throw new NotesError('链接无效。'); }
@@ -158,6 +162,7 @@ export async function activate({ dataDirectory }, native = desktop) {
         case 'save': changed = await store.save(params); break;
         case 'create': changed = await store.create(params); break;
         case 'move': changed = await store.move(params); break;
+        case 'duplicate': changed = await store.duplicate(params); break;
         case 'trash': changed = await store.trash(params, target => native().trashItem(target)); break;
         case 'initialize': changed = await store.initialize(params, spec); break;
         default: throw new NotesError('知识库操作无效。');

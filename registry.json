@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-03T01:38:24.275Z",
+  "updatedAt": "2026-12-03T06:12:42.518Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -211,8 +211,8 @@
       "id": "studio.notes-library",
       "name": "知识库",
       "publisher": "Pi Studio",
-      "summary": "搜索本地笔记，在同一处阅读和编辑。",
-      "description": "连接已有笔记目录，搜索与编辑 Markdown 和 HTML（支持安全沙箱交互预览与静态预览切换），并原生预览 PDF、Excel / CSV、Word、PPT 与图片。可切换整页主题、调整大纲宽度，支持 AI 检索和按版本写入。",
+      "summary": "边写边渲染的本地 PARA 知识库，同一处阅读、实时编辑与 AI 检索。",
+      "description": "连接已有笔记目录，内置 Typora / Obsidian 风格实时边写边渲染 Markdown 编辑器（点击即改、斜杠插块、快捷排版栏、任务框勾选、Mermaid / 公式行内实时预览）、双栏分屏锚点双向同步滚动与原生右键菜单（Finder 定位、默认应用打开、复制路径/双链、创建副本），并支持安全沙箱 HTML 预览、PDF/Excel/Word/PPT/图片原生预览以及 AI 检索与按版本写入。",
       "category": "productivity",
       "repository": "https://github.com/huangrx6/pi-studio-plugins",
       "keywords": [
@@ -303,10 +303,10 @@
       "icon": "assets/icon.png",
       "versions": [
         {
-          "version": "1.4.3",
+          "version": "1.5.0",
           "packagePath": "packages/notes-library",
-          "sha256": "a50ca8ed9e01ea69f2adcaf9a43ddef73df97d06306a27c0f2e51092f4351437",
-          "publishedAt": "2026-12-01T00:00:00.000Z"
+          "sha256": "84691b4ef54105a0417c933d6cf878a50bd3ce930e6c03d2ed95cb4feedfc28e",
+          "publishedAt": "2026-12-03T06:00:00.000Z"
         }
       ]
     },

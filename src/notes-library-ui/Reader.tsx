@@ -17,10 +17,10 @@ export type Heading = { id: string; text: string; level: number };
 
 type AstNode = { type: string; value?: string; children?: AstNode[]; data?: { hProperties: Record<string, string> } };
 const WIKI = /\[\[([^|\]\r\n]+)(?:\|([^\]\r\n]+))?\]\]/g;
-const IMAGE = /^data:image\/(?:png|gif|jpeg|webp|avif|svg\+xml)[;,]/i;
+export const IMAGE = /^data:image\/(?:png|gif|jpeg|webp|avif|svg\+xml)[;,]/i;
 const MATH_SCOPE = { trust: false, maxExpand: 160, maxSize: 14, strict: 'ignore', throwOnError: false } as const;
 
-function noteSyntax() {
+export function noteSyntax() {
   return (tree: AstNode) => {
     function visit(node: AstNode) {
       if (!node.children || ['link', 'linkReference', 'image', 'inlineCode', 'code'].includes(node.type)) return;
@@ -51,7 +51,7 @@ function noteSyntax() {
   };
 }
 
-function fields(text: string) {
+export function fields(text: string) {
   const match = text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
   if (!match || match[1].length > 16_000) return { body: text, properties: [] as Array<[string, string]>, tags: [] as string[] };
   try {
@@ -74,7 +74,7 @@ function fields(text: string) {
   }
 }
 
-function readingStats(body: string) {
+export function readingStats(body: string) {
   const plain = body
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#>*_`[\]()|!-]/g, ' ')
@@ -163,10 +163,38 @@ function CodeBox({ language, children }: { language: string; children: ReactNode
   </div>;
 }
 
-function markdownComponents({ from, library, scheme, onLink }: Pick<ReaderProps, 'from' | 'library' | 'scheme' | 'onLink'>): Components {
+export function markdownComponents({
+  from,
+  library,
+  scheme,
+  onLink,
+  onToggleTask,
+}: Pick<ReaderProps, 'from' | 'library' | 'scheme' | 'onLink'> & {
+  onToggleTask?: (checkboxIndex: number) => void;
+}): Components {
+  let checkboxCounter = 0;
   return {
     a({ href, children }) {
-      return <a href={href} onClick={event => { event.preventDefault(); if (href) onLink(href); }}>{children}</a>;
+      return <a href={href} onClick={event => { event.preventDefault(); event.stopPropagation(); if (href) onLink(href); }}>{children}</a>;
+    },
+    input({ type, checked, disabled, node: _node, ...props }) {
+      if (type === 'checkbox' && onToggleTask) {
+        const idx = checkboxCounter++;
+        return (
+          <input
+            type="checkbox"
+            className="live-task-checkbox"
+            checked={Boolean(checked)}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) => {
+              event.stopPropagation();
+              onToggleTask(idx);
+            }}
+            {...props}
+          />
+        );
+      }
+      return <input type={type} checked={checked} disabled={disabled} {...props} />;
     },
     img({ src, alt }) {
       return <LocalImage key={src} src={src} alt={alt} library={library} from={from} />;

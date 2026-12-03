@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from 'react';
 import {
   Archive, ChevronRight, CircleHelp, Code2, Compass, FileSpreadsheet, FileText, FileType2, Folder, FolderKanban,
-  FolderOpen, Image, Inbox, LibraryBig, Plus, Presentation, Search as SearchIcon, Settings2, X,
+  FolderOpen, Image, Inbox, LibraryBig, MoreHorizontal, Plus, Presentation, Search as SearchIcon, Settings2, X,
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import { label, type Entry, type Search, type Section, type Tree } from './bridge';
@@ -34,7 +34,7 @@ type Props = {
   onQuery: (query: string) => void;
   onOpen: (entry: Entry) => void;
   onFolder: (folder: string) => void;
-  onManage: (entry: Entry) => void;
+  onManage: (entry: Entry, anchor: { x: number; y: number }) => void;
   onNew: (parent?: string) => void;
   onSettings: () => void;
   onDrop: (source: Entry, folder: string) => void;
@@ -100,7 +100,8 @@ export function NotesTree(props: Props) {
   function onManageKey(event: React.KeyboardEvent, entry: Entry) {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     event.preventDefault();
-    props.onManage(entry);
+    const rect = event.currentTarget.getBoundingClientRect();
+    props.onManage(entry, { x: rect.left + 24, y: rect.bottom + 2 });
   }
 
   function row(entry: Entry, depth: number) {
@@ -133,7 +134,10 @@ export function NotesTree(props: Props) {
           setTarget('');
           if (moving && entry.kind === 'folder') props.onDrop(moving, entry.path);
         }}
-        onContextMenu={event => { event.preventDefault(); props.onManage(entry); }}>
+        onContextMenu={event => {
+          event.preventDefault();
+          props.onManage(entry, { x: event.clientX, y: event.clientY });
+        }}>
         <button type="button" className="tree-item" title={entry.name} aria-current={selected === entry.path ? 'page' : undefined}
           aria-keyshortcuts="Shift+F10" aria-expanded={isFolder ? open : undefined}
           onKeyDown={event => onManageKey(event, entry)} onClick={() => isFolder ? toggle(entry.path) : props.onOpen(entry)}>
@@ -145,8 +149,16 @@ export function NotesTree(props: Props) {
         {isFolder && !entry.parent && entry.path !== inbox && (folderCounts.get(entry.path) ?? 0) > 0 && (
           <span className="section-count" aria-hidden="true">{folderCounts.get(entry.path)}</span>
         )}
-        {isFolder && <IconButton className="tree-action" label={'在 ' + entry.name + ' 新建'}
-          onClick={() => props.onNew(entry.path)}><Plus size="var(--icon-sm)" /></IconButton>}
+        <span className="tree-row-actions">
+          {isFolder && <IconButton className="tree-action" label={'在 ' + entry.name + ' 新建'}
+            onClick={() => props.onNew(entry.path)}><Plus size="var(--icon-sm)" /></IconButton>}
+          <IconButton className="tree-action" label={entry.name + ' 更多操作'}
+            onClick={event => {
+              event.stopPropagation();
+              const rect = event.currentTarget.getBoundingClientRect();
+              props.onManage(entry, { x: rect.right, y: rect.bottom + 4 });
+            }}><MoreHorizontal size="var(--icon-sm)" /></IconButton>
+        </span>
       </div>
       {open && children.get(entry.path)?.length ? <ul>{children.get(entry.path)!.map(child => row(child, depth + 1))}</ul> : null}
     </li>;
@@ -173,7 +185,10 @@ export function NotesTree(props: Props) {
         {searching && <p className="quiet-tree-note" role="status">正在搜索…</p>}
         {search?.matches.map(hit => <button type="button" className="search-hit" key={hit.path} aria-keyshortcuts="Shift+F10"
           onClick={() => props.onOpen(hit)} onKeyDown={event => onManageKey(event, hit)}
-          onContextMenu={event => { event.preventDefault(); props.onManage(hit); }}>
+          onContextMenu={event => {
+            event.preventDefault();
+            props.onManage(hit, { x: event.clientX, y: event.clientY });
+          }}>
           <span>{label(hit.name)}</span>{hit.parent && <small>{hit.parent.replaceAll('/', ' / ')}</small>}
           {hit.excerpt && <small className="search-excerpt">{hit.excerpt}</small>}
         </button>)}

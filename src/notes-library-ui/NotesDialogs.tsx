@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Code2, FileText, Folder, FolderInput, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Code2, FileText, Folder, X } from 'lucide-react';
 import type { Entry } from './bridge';
 
 type ModalProps = { title: string; onClose: () => void; children: ReactNode; wide?: boolean };
@@ -51,23 +51,6 @@ export function NewEntry({ parent, busy, error, onClose, onCreate }: MutationDia
       </div>
       <footer><button className="secondary" type="button" disabled={busy} onClick={onClose}>取消</button>
         <button className="primary" type="button" disabled={busy || !name.trim()} onClick={create}>创建</button></footer>
-  </Modal>;
-}
-
-export function ManageEntry({ entry, onClose, onAction }: {
-  entry: Entry;
-  onClose: () => void;
-  onAction: (action: 'new' | 'rename' | 'move' | 'trash') => void;
-}) {
-  return <Modal title={entry.name} onClose={onClose}>
-    <div className="dialog-content action-list">
-      {entry.kind === 'folder' && <button type="button" onClick={() => onAction('new')}><Plus size="var(--icon-md)" />在此新建</button>}
-      {entry.section ? <p className="quiet">此目录是 PARA 分类入口。</p> : <>
-        <button type="button" onClick={() => onAction('rename')}><Pencil size="var(--icon-md)" />重命名</button>
-        <button type="button" onClick={() => onAction('move')}><FolderInput size="var(--icon-md)" />移动到</button>
-        <button type="button" className="danger-text" onClick={() => onAction('trash')}><Trash2 size="var(--icon-md)" />移到废纸篓</button>
-      </>}
-    </div>
   </Modal>;
 }
 

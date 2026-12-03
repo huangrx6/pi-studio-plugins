@@ -581,13 +581,71 @@ export async function openNotesStore(dataDirectory) {
       dataUrl: 'data:' + mimeType + ';base64,' + bytes.toString('base64'),
     };
   }
-  async function openFile({ path: relative, library }, openPath) {
-    if (!classify(relative)) throw new NotesError('请选择笔记或附件。');
-    const { absolute, stat } = await resolveEntry(selected(library), relative);
-    if (!stat.isFile()) throw new NotesError('请选择普通文件。');
+  async function openFile({ path: relative = '', library }, openPath) {
+    const directory = selected(library);
+    if (!relative) {
+      if (await openPath(directory)) throw new NotesError('系统无法打开知识库目录。');
+      return true;
+    }
+    const { absolute, stat } = await resolveEntry(directory, relative);
+    if (stat.isDirectory()) {
+      if (await openPath(absolute)) throw new NotesError('系统无法打开这个文件夹。');
+      return true;
+    }
+    if (!stat.isFile() || !classify(relative)) throw new NotesError('请选择笔记、文件夹或可见附件。');
     if (await openPath(absolute)) throw new NotesError('系统无法打开这个文件。');
     return true;
   }
-  return { state, viewAppearance, setAppearance, invalidate, watchLibrary, bind, tree, read, readAttachment, search, backlinks, save, create, move, trash, initialize,
-    asset, openFile, readDraft, writeDraft };
+  async function revealFile({ path: relative = '', library }, showItemInFolder) {
+    const directory = selected(library);
+    if (!relative) {
+      showItemInFolder(directory);
+      return true;
+    }
+    const { absolute, stat } = await resolveEntry(directory, relative);
+    if (!stat.isDirectory() && !classify(relative)) throw new NotesError('请选择库内的笔记、文件夹或可见附件。');
+    showItemInFolder(absolute);
+    return true;
+  }
+  async function copyFullPath({ path: relative = '', library }, writeClipboard) {
+    const directory = selected(library);
+    if (!relative) {
+      writeClipboard(directory);
+      return true;
+    }
+    const { absolute, stat } = await resolveEntry(directory, relative);
+    if (!stat.isDirectory() && !classify(relative)) throw new NotesError('请选择库内的笔记、文件夹或可见附件。');
+    writeClipboard(absolute);
+    return true;
+  }
+  function duplicate({ path: relative, library }) {
+    return change(async () => {
+      const directory = selected(library);
+      const kind = classify(relative);
+      if (!kind) throw new NotesError('仅支持为笔记或可见附件创建副本。');
+      const from = await resolveEntry(directory, relative);
+      if (!from.stat.isFile()) throw new NotesError('仅支持为文件创建副本。');
+      const parent = path.posix.dirname(relative) === '.' ? '' : path.posix.dirname(relative);
+      const basename = path.posix.basename(relative);
+      const ext = path.posix.extname(basename);
+      const stem = ext ? basename.slice(0, -ext.length) : basename;
+      for (let attempt = 1; attempt <= 99; attempt += 1) {
+        const candidateName = attempt === 1 ? `${stem} 副本${ext}` : `${stem} 副本 ${attempt}${ext}`;
+        const destination = parent ? `${parent}/${newName(candidateName)}` : newName(candidateName);
+        const to = await resolveEntry(directory, destination, { missing: true });
+        if (to.stat) continue;
+        try {
+          await fs.copyFile(from.absolute, to.absolute, constants.COPYFILE_EXCL);
+          invalidate();
+          return { path: destination, parent, name: candidateName, kind };
+        } catch (error) {
+          if (error?.code === 'EEXIST') continue;
+          throw error;
+        }
+      }
+      throw new NotesError('该位置已有过多同名副本，请先整理后再试。');
+    });
+  }
+  return { state, viewAppearance, setAppearance, invalidate, watchLibrary, bind, tree, read, readAttachment, search, backlinks, save, create, move, duplicate, trash, initialize,
+    asset, openFile, revealFile, copyFullPath, readDraft, writeDraft };
 }

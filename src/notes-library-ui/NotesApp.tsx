@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen, Check, Code2, Columns2, Copy, ExternalLink, FileText, Folder, FolderOpen,
-  ListTree, PanelLeft, RefreshCw, Save as SaveIcon, Sparkles, X,
+  Link2, ListTree, MoreHorizontal, PanelLeft, PenLine, RefreshCw, Save as SaveIcon, Sparkles, Unlink2, X,
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
@@ -10,21 +10,30 @@ import {
 } from './bridge';
 import { DEFAULT_APPEARANCE, notesTheme, type Appearance, type Scheme } from './appearance';
 import { AttachmentReader, HtmlReader, MarkdownReader, type Heading } from './Reader';
+import { LiveMarkdownEditor } from './LiveMarkdownEditor';
+import { buildScrollSyncAnchors, extractMarkdownHeadingLines, mapScrollPosition } from './scroll-sync';
+import { EntryContextMenu, type ContextMenuState, type EntryMenuAction } from './ContextMenu';
 import { NotesTree } from './NotesTree';
-import { ManageEntry, Modal, MoveEntry, NewEntry, type CreateKind } from './NotesDialogs';
+import { Modal, MoveEntry, NewEntry, type CreateKind } from './NotesDialogs';
 import { Breadcrumb, IconButton, SaveStatus, ThemeMenu } from './Toolbar';
 import { ResizableOutline, SIDEBAR_BOUNDS } from './ResizableOutline';
 
-type Mode = 'read' | 'source' | 'split';
+type Mode = 'live' | 'read' | 'source' | 'split';
 type Draft = { note: Note; text: string; external?: Note | null };
 type StoredDraft = { text: string; revision: string };
 type Popup = { kind: 'settings' | 'leave' | 'compare' } | { kind: 'create'; parent: string }
-  | { kind: 'manage' | 'rename' | 'move' | 'trash'; entry: Entry };
+  | { kind: 'rename' | 'move' | 'trash'; entry: Entry };
 const EMPTY_TREE: Tree = { entries: [], sections: {}, partial: false };
-const MODES = [
+const MARKDOWN_MODES = [
+  { key: 'live', text: '实时编辑（边写边渲染）', icon: PenLine },
+  { key: 'read', text: '纯净阅读', icon: BookOpen },
+  { key: 'split', text: '分屏对照', icon: Columns2 },
+  { key: 'source', text: '纯源码', icon: Code2 },
+] as const;
+const HTML_MODES = [
   { key: 'read', text: '阅读', icon: BookOpen },
-  { key: 'source', text: '源码', icon: Code2 },
   { key: 'split', text: '分屏', icon: Columns2 },
+  { key: 'source', text: '源码', icon: Code2 },
 ] as const;
 
 function formatBadge(entry: Entry): string {
@@ -100,7 +109,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const [entry, setEntry] = useState<Entry | null>(null);
   const [folder, setFolder] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [mode, setMode] = useState<Mode>('read');
+  const [mode, setMode] = useState<Mode>('live');
   const [nav, setNav] = useState(() => !matchMedia('(max-width: 730px)').matches);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     try {
@@ -118,7 +127,10 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [backlinks, setBacklinks] = useState<Entry[]>([]);
   const [anchor, setAnchor] = useState('');
+  const [syncScroll, setSyncScroll] = useState(true);
   const [copiedPage, setCopiedPage] = useState(false);
+  const [toast, setToast] = useState('');
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [error, setError] = useState('');
   const [treeError, setTreeError] = useState('');
@@ -129,6 +141,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const searchRef = useRef<HTMLInputElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
+  const pendingJumpRef = useRef('');
   const deferred = useRef<() => void>();
   const latest = useRef<Draft | null>(null);
   latest.current = draft;
@@ -156,16 +169,26 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return () => window.clearTimeout(id);
   }, [copiedPage]);
 
-  function copyCurrentNote() {
-    if (!opened) return;
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(''), 1_800);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  function copyPlainText(value: string): boolean {
     const input = document.createElement('textarea');
-    input.value = opened.text;
+    input.value = value;
     input.className = 'clipboard-helper';
     document.body.append(input);
     input.select();
     const ok = document.execCommand('copy');
     input.remove();
-    if (ok) setCopiedPage(true);
+    return ok;
+  }
+
+  function copyCurrentNote() {
+    if (!opened) return;
+    if (copyPlainText(opened.text)) setCopiedPage(true);
   }
 
   useEffect(() => {
@@ -275,10 +298,129 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return () => { live = false; };
   }, [activePath, editable, library.id, outline, revision]);
 
+  const scrollHeadingIntoView = useCallback((id: string) => {
+    if (!id) return false;
+    const scroller = readingRef.current;
+    const el = document.getElementById(id);
+    if (!el) return false;
+    if (scroller && scroller.contains(el)) {
+      const targetTop = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+      scroller.scrollTop = Math.max(0, targetTop);
+    } else {
+      el.scrollIntoView({ block: 'start' });
+    }
+    return true;
+  }, []);
+
   useEffect(() => {
-    if (!anchor || !headings.length) return;
-    document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
-  }, [anchor, headings]);
+    const pending = pendingJumpRef.current;
+    if (!pending || !headings.length || mode === 'source') return;
+    if (scrollHeadingIntoView(pending)) {
+      pendingJumpRef.current = '';
+    }
+  }, [headings, mode, scrollHeadingIntoView]);
+
+  const splitTextRef = useRef('');
+  splitTextRef.current = opened?.text ?? '';
+  const splitHeadingsRef = useRef<Heading[]>([]);
+  splitHeadingsRef.current = headings;
+  const splitFormat = opened?.note.format ?? '';
+
+  const isOpened = Boolean(opened);
+  // Bidirectional zero-jitter scroll sync in split mode (piecewise-linear by Markdown headings,
+  // with smooth proportional fallback for notes without headings or HTML notes).
+  useEffect(() => {
+    if (mode !== 'split' || !syncScroll || !isOpened) return;
+    const editor = editRef.current;
+    const preview = readingRef.current;
+    if (!editor || !preview) return;
+
+    let rafId = 0;
+    const ignore = { side: null as 'editor' | 'preview' | null, until: 0 };
+
+    const computeAnchors = () => {
+      const editorMax = Math.max(0, editor.scrollHeight - editor.clientHeight);
+      const previewMax = Math.max(0, preview.scrollHeight - preview.clientHeight);
+      const text = splitTextRef.current;
+      const headingLines = splitFormat === 'markdown' ? extractMarkdownHeadingLines(text) : [];
+      const previewRectTop = preview.getBoundingClientRect().top;
+      const previewHeadingOffsets: number[] = [];
+      if (headingLines.length > 0) {
+        for (const h of splitHeadingsRef.current) {
+          const el = document.getElementById(h.id);
+          if (el && preview.contains(el)) {
+            previewHeadingOffsets.push(preview.scrollTop + el.getBoundingClientRect().top - previewRectTop);
+          }
+        }
+      }
+      const style = window.getComputedStyle(editor);
+      const paddingTop = Number.parseFloat(style.paddingTop) || 0;
+      const lineCount = text.split('\n').length;
+      return buildScrollSyncAnchors({
+        editorMaxScroll: editorMax,
+        previewMaxScroll: previewMax,
+        editorScrollHeight: editor.scrollHeight,
+        editorPaddingTop: paddingTop,
+        editorLineCount: lineCount,
+        headingLines,
+        previewHeadingOffsets,
+      });
+    };
+
+    const syncFrom = (source: 'editor' | 'preview') => {
+      const now = performance.now();
+      if (ignore.side === source && now < ignore.until) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const anchors = computeAnchors();
+        if (source === 'editor') {
+          const targetTop = mapScrollPosition(editor.scrollTop, anchors, 'editorToPreview');
+          if (Math.abs(preview.scrollTop - targetTop) >= 1) {
+            ignore.side = 'preview';
+            ignore.until = performance.now() + 120;
+            preview.scrollTop = targetTop;
+          }
+        } else {
+          const targetTop = mapScrollPosition(preview.scrollTop, anchors, 'previewToEditor');
+          if (Math.abs(editor.scrollTop - targetTop) >= 1) {
+            ignore.side = 'editor';
+            ignore.until = performance.now() + 120;
+            editor.scrollTop = targetTop;
+          }
+        }
+      });
+    };
+
+    const claimEditor = () => { if (ignore.side === 'editor') ignore.side = null; };
+    const claimPreview = () => { if (ignore.side === 'preview') ignore.side = null; };
+    const onEditorScroll = () => syncFrom('editor');
+    const onPreviewScroll = () => syncFrom('preview');
+
+    editor.addEventListener('wheel', claimEditor, { passive: true });
+    editor.addEventListener('pointerdown', claimEditor, { passive: true });
+    editor.addEventListener('touchstart', claimEditor, { passive: true });
+    editor.addEventListener('keydown', claimEditor, { passive: true });
+    editor.addEventListener('scroll', onEditorScroll, { passive: true });
+
+    preview.addEventListener('wheel', claimPreview, { passive: true });
+    preview.addEventListener('pointerdown', claimPreview, { passive: true });
+    preview.addEventListener('touchstart', claimPreview, { passive: true });
+    preview.addEventListener('scroll', onPreviewScroll, { passive: true });
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      editor.removeEventListener('wheel', claimEditor);
+      editor.removeEventListener('pointerdown', claimEditor);
+      editor.removeEventListener('touchstart', claimEditor);
+      editor.removeEventListener('keydown', claimEditor);
+      editor.removeEventListener('scroll', onEditorScroll);
+      preview.removeEventListener('wheel', claimPreview);
+      preview.removeEventListener('pointerdown', claimPreview);
+      preview.removeEventListener('touchstart', claimPreview);
+      preview.removeEventListener('scroll', onPreviewScroll);
+    };
+  }, [activePath, isOpened, mode, splitFormat, syncScroll]);
 
   function show(next: Popup | null) {
     setDialogError('');
@@ -292,11 +434,19 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
 
   function open(next: Entry, hash = '') {
     if (saving || busy) return;
-    if (next.path === activePath) { setAnchor(hash); return; }
+    if (next.path === activePath) {
+      setAnchor(hash);
+      if (hash) {
+        if (mode === 'source') { pendingJumpRef.current = hash; setMode('split'); }
+        else scrollHeadingIntoView(hash);
+      }
+      return;
+    }
     guarded(() => {
       setError('');
       setDraft(null);
       setHeadings([]);
+      pendingJumpRef.current = hash;
       setAnchor(hash);
       setEntry(next);
       setFolder(next.parent);
@@ -314,7 +464,12 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     const [target, rawHash = ''] = link.split('#', 2);
     let hash;
     try { hash = decodeURIComponent(rawHash); } catch { hash = ''; }
-    if (!target) { document.getElementById(hash)?.scrollIntoView({ block: 'start' }); return; }
+    if (!target) {
+      setAnchor(hash);
+      if (mode === 'source') { pendingJumpRef.current = hash; setMode('split'); }
+      else scrollHeadingIntoView(hash);
+      return;
+    }
     const direct = notePath(activePath, target);
     const files = tree.entries.filter(file => file.kind !== 'folder');
     const lookup = (path: string) => files.find(file => file.path === path || label(file.path) === path);
@@ -397,8 +552,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           setEntry({ path: note.path, parent, name, kind });
           setFolder(parent);
           setDraft({ note, text: note.text });
-          setMode('split');
-          requestAnimationFrame(() => editRef.current?.focus());
+          setMode(kind === 'html' ? 'split' : 'live');
+          if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
           if (matchMedia('(max-width: 730px)').matches) setNav(false);
         });
       } else setFolder(result.path);
@@ -426,8 +581,55 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       setFolder(source.parent);
     });
   }
-  function openFile() {
-    if (entry) void request('openFile', { path: entry.path, library: library.id }).catch(reason => setError(message(reason)));
+  function openFile(targetPath = entry?.path) {
+    if (targetPath !== undefined) {
+      void request('openFile', { path: targetPath, library: library.id }).catch(reason => setError(message(reason)));
+    }
+  }
+  function revealFile(targetPath = entry?.path) {
+    if (targetPath !== undefined) {
+      void request('revealFile', { path: targetPath, library: library.id }).catch(reason => setError(message(reason)));
+    }
+  }
+  function handleEntryAction(action: EntryMenuAction, target: Entry) {
+    switch (action) {
+      case 'new':
+        newEntry(target.path);
+        return;
+      case 'reveal':
+        revealFile(target.path);
+        return;
+      case 'open-external':
+        openFile(target.path);
+        return;
+      case 'ask-ai':
+        askAboutNote(target.path);
+        return;
+      case 'copy-wikilink': {
+        const wikilink = `[[${label(target.name)}]]`;
+        if (copyPlainText(wikilink)) setToast(`已复制双链 ${wikilink}`);
+        return;
+      }
+      case 'copy-relative-path':
+        if (copyPlainText(target.path)) setToast('已复制相对路径');
+        return;
+      case 'copy-full-path':
+        void request('copyFullPath', { path: target.path, library: library.id })
+          .then(() => setToast('已复制完整路径'))
+          .catch(reason => setError(message(reason)));
+        return;
+      case 'duplicate':
+        void mutation<Entry>('duplicate', { path: target.path }, created => {
+          setToast(`已创建副本「${created.name}」`);
+          open(created);
+        });
+        return;
+      case 'rename':
+      case 'move':
+      case 'trash':
+        show({ kind: action, entry: target });
+        return;
+    }
   }
 
   const saveState = conflict ? 'conflict' : saving ? 'saving' : dirty ? 'dirty' : 'saved';
@@ -436,6 +638,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     void changeAppearance(patch).catch(reason => setError(message(reason)));
   }
   const hasNotes = tree.entries.some(item => item.kind !== 'folder');
+  const effectiveMode: Mode = opened?.note.format === 'html' && mode === 'live' ? 'read' : mode;
+  const availableModes = opened?.note.format === 'html' ? HTML_MODES : MARKDOWN_MODES;
   const close = () => { if (!busy && !saving) show(null); };
 
   return <main className="notes-shell" data-nav={nav} data-outline={outline && editable}
@@ -444,14 +648,22 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       <button className="notes-nav-scrim" aria-label="关闭目录" type="button" onClick={() => setNav(false)} />
       <NotesTree tree={tree} sections={sections} selected={activePath} folder={folder}
         searchRef={searchRef} query={query} search={search} searching={searching} onQuery={setQuery}
-        onOpen={open} onFolder={setFolder} onManage={target => show({ kind: 'manage', entry: target })}
+        onOpen={open} onFolder={setFolder}
+        onManage={(target, pos) => setContextMenu({ entry: target, x: pos.x, y: pos.y })}
         onNew={newEntry} onSettings={() => show({ kind: 'settings' })}
         onDrop={(source, target) => { if (source.parent !== target) move(source, target, source.name); }}
         welcome={missingSections && !treeError} width={sidebarWidth} onResize={updateSidebarWidth} />
     </>}
     <section className="notes-content" aria-label="笔记阅读与编辑">
       <header className="notes-toolbar">
-        <div className="breadcrumb">
+        <div
+          className="breadcrumb"
+          onContextMenu={event => {
+            if (!entry) return;
+            event.preventDefault();
+            setContextMenu({ entry, x: event.clientX, y: event.clientY });
+          }}
+        >
           <IconButton label={nav ? '收起目录' : '展开目录'} aria-pressed={nav} onClick={() => setNav(!nav)}><PanelLeft size="calc(var(--icon-md) + 1px)" /></IconButton>
           <Breadcrumb path={activePath} />
         </div>
@@ -463,7 +675,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           </div>}
           {opened && <span className="toolbar-divider" aria-hidden="true" />}
           {opened && <div className="modes" role="group" aria-label="阅读和编辑模式">
-            {MODES.map(({ key, text, icon: Icon }) => <IconButton key={key} label={text} aria-pressed={mode === key}
+            {availableModes.map(({ key, text, icon: Icon }) => <IconButton key={key} label={text} aria-pressed={effectiveMode === key}
               onClick={() => setMode(key)}><Icon size="var(--icon-md)" /></IconButton>)}
           </div>}
           {opened && <span className="toolbar-divider" aria-hidden="true" />}
@@ -476,6 +688,10 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
             </IconButton>
           </div>}
           <div className="toolbar-group">
+            {entry && <IconButton label="文档更多操作" onClick={event => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              setContextMenu({ entry, x: rect.left, y: rect.bottom + 6 });
+            }}><MoreHorizontal size="var(--icon-md)" /></IconButton>}
             <ThemeMenu selected={appearance.theme} onChange={theme => applyAppearance({ theme })} />
             {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => setOutline(!outline)}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
           </div>
@@ -502,12 +718,12 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           <button type="button" aria-pressed={!htmlInteractive} onClick={() => setHtmlInteractive(false)}>静态预览</button>
         </div>
         <span>{htmlInteractive ? '已启用离线沙箱脚本（图表 / 表格 / 导出可用，屏蔽外网）' : '已禁用全部脚本（纯静态阅读）'}</span>
-        <button type="button" onClick={openFile}><ExternalLink size="calc(var(--icon-xs) + 1px)" />用浏览器打开</button>
+        <button type="button" onClick={() => openFile()}><ExternalLink size="calc(var(--icon-xs) + 1px)" />用浏览器打开</button>
       </div>}
       <div className="notes-body">
-        <div className="notes-document" data-mode={opened ? mode : 'read'}>
+        <div className="notes-document" data-mode={opened ? effectiveMode : 'read'}>
           {opened ? <>
-            {mode !== 'read' && <div className="note-editor">
+            {(effectiveMode === 'source' || effectiveMode === 'split') && <div className="note-editor">
               <textarea ref={editRef} aria-label="笔记源码" spellCheck={false} value={opened.text}
                 readOnly={saving} onBlur={() => { if (!saving) persistDraft(latest.current); }}
                 onChange={event => {
@@ -515,15 +731,49 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                   setDraft(current => current && { ...current, text: current.note.text.includes('\r\n')
                     ? value.replace(/\r?\n/g, '\r\n') : value });
                 }} />
-              <footer>{opened.note.format === 'html' ? 'HTML' : 'Markdown'}<span>{opened.text.split('\n').length} 行</span></footer>
+              <footer>
+                <span>{opened.note.format === 'html' ? 'HTML' : 'Markdown'}</span>
+                <div className="note-editor-footer-right">
+                  {effectiveMode === 'split' && (
+                    <button
+                      type="button"
+                      className={`sync-scroll-toggle${syncScroll ? ' is-active' : ''}`}
+                      aria-pressed={syncScroll}
+                      title={syncScroll ? '分屏双向同步滚动已开启（点击切换）' : '分屏独立滚动（点击开启同步）'}
+                      onClick={() => setSyncScroll(value => !value)}
+                    >
+                      {syncScroll ? <Link2 size={12} aria-hidden="true" /> : <Unlink2 size={12} aria-hidden="true" />}
+                      <span>{syncScroll ? '同步滚动' : '独立滚动'}</span>
+                    </button>
+                  )}
+                  <span>{opened.text.split('\n').length} 行</span>
+                </div>
+              </footer>
             </div>}
-            {mode !== 'source' && <div className="note-reading" ref={readingRef}>
+            {effectiveMode === 'live' && opened.note.format === 'markdown' && <div className="note-reading is-live-mode" ref={readingRef}>
+              <LiveMarkdownEditor
+                key={activePath}
+                from={activePath}
+                text={opened.text}
+                scheme={scheme}
+                library={library.id}
+                readOnly={saving}
+                autoFocusEmpty={!opened.text.trim()}
+                onBlur={() => { if (!saving) persistDraft(latest.current); }}
+                onChange={nextValue => {
+                  setDraft(current => current && { ...current, text: nextValue });
+                }}
+                onLink={openLink}
+                onHeadings={setHeadings}
+              />
+            </div>}
+            {(effectiveMode === 'read' || effectiveMode === 'split') && <div className="note-reading" ref={readingRef}>
               {opened.note.format === 'html'
                 ? <HtmlReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme} themeKey={themeKey} interactive={htmlInteractive} />
                 : <MarkdownReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme}
                   onLink={openLink} onHeadings={setHeadings} />}
             </div>}
-          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} open={openFile} />
+          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} open={() => openFile()} />
             : entry ? <div className="note-rendering" role="status">{error ? '无法打开此笔记' : '正在读取笔记…'}</div>
               : <div className="library-start">
                 <div className="library-start-hero">
@@ -601,9 +851,13 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
               aria-current={anchor === heading.id ? 'location' : undefined}
               style={{ paddingInlineStart: (heading.level - 1) * 10 + 10 }}
               onClick={() => {
-                if (mode === 'source') setMode('split');
                 setAnchor(heading.id);
-                requestAnimationFrame(() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start' }));
+                if (mode === 'source') {
+                  pendingJumpRef.current = heading.id;
+                  setMode('split');
+                } else {
+                  requestAnimationFrame(() => scrollHeadingIntoView(heading.id));
+                }
               }}><span>{heading.text}</span></button>) : <p className="outline-empty">此笔记暂无标题小节</p>}</nav>
             <div className="outline-section-label">
               <span>反向链接</span>
@@ -628,6 +882,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     {popup?.kind === 'settings' && <Modal title="知识库设置" onClose={close}>
       <div className="dialog-content settings-actions">
         <small><FolderOpen size="calc(var(--icon-sm) + 1px)" />当前目录　{library.name}</small>
+        <button className="secondary" type="button" onClick={() => { show(null); openFile(''); }}>在系统文件管理器中打开目录</button>
         <button className="secondary" type="button" disabled={busy} onClick={() => void mutation('initialize', {})}>补齐 PARA 目录和规范</button>
         <button className="secondary" type="button" disabled={choosing} onClick={() => guarded(() => { void choose(); })}>选择其他目录</button>
         <p className="quiet">补齐时沿用已有分类名，并保留现有笔记和规范。</p>
@@ -636,8 +891,19 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     </Modal>}
     {popup?.kind === 'create' && <NewEntry parent={popup.parent} busy={busy} error={dialogError} onClose={close}
       onCreate={(name, kind) => create(name, kind, popup.parent)} />}
-    {popup?.kind === 'manage' && <ManageEntry entry={popup.entry} onClose={close}
-      onAction={action => action === 'new' ? newEntry(popup.entry.path) : show({ kind: action, entry: popup.entry })} />}
+    {contextMenu && (
+      <EntryContextMenu
+        state={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onAction={handleEntryAction}
+      />
+    )}
+    {toast && (
+      <div className="notes-toast" role="status" aria-live="polite">
+        <Check size={13} aria-hidden="true" />
+        <span>{toast}</span>
+      </div>
+    )}
     {(popup?.kind === 'rename' || popup?.kind === 'move') && <MoveEntry entry={popup.entry} rename={popup.kind === 'rename'}
       folders={tree.entries.filter(item => item.kind === 'folder')} busy={busy} error={dialogError} onClose={close}
       onMove={(parent, name) => move(popup.entry, parent, name)} />}
