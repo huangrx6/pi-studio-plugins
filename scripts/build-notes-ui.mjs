@@ -27,6 +27,9 @@ if (!existsSync(path.join(depRoot, 'vite'))) {
 }
 
 const packageRoots = [depRoot];
+if (localNodeModules !== depRoot && existsSync(localNodeModules)) {
+  packageRoots.push(localNodeModules);
+}
 const pnpmHoisted = path.join(depRoot, '.pnpm/node_modules');
 if (existsSync(pnpmHoisted)) packageRoots.push(pnpmHoisted);
 const pnpmDir = path.join(depRoot, '.pnpm');
@@ -82,11 +85,31 @@ function resolveSiblingDeps() {
       ) {
         return null;
       }
-      // If the importer already lives inside depRoot (.pnpm), let Vite's native
-      // pnpm-aware resolver run first so nested peer versions (e.g. d3-array) stay intact.
-      if (importer && importer.startsWith(depRoot)) {
+      const isReactPkg = source === 'react'
+        || source.startsWith('react/')
+        || source === 'react-dom'
+        || source.startsWith('react-dom/');
+      // Always pin react & react-dom to depRoot's single React 18 copy so
+      // local @tiptap/react never pulls a second React instance into the bundle.
+      if (isReactPkg) {
+        const reactResolved = createRequire(path.join(depRoot, '_resolve.cjs')).resolve(source);
+        return reactResolved;
+      }
+      // If the importer lives inside depRoot (.pnpm) or localNodeModules,
+      // let Vite's native resolver run first so package `exports` & peer versions stay intact.
+      if (importer && (importer.startsWith(depRoot) || importer.startsWith(localNodeModules))) {
         const native = await this.resolve(source, importer, { ...options, skipSelf: true });
         if (native) return native;
+      }
+      // For local packages (e.g. @tiptap/*) imported from UI source, prefer Vite's native
+      // ESM exports resolution when the package lives in localNodeModules.
+      if (existsSync(localNodeModules)) {
+        const parts0 = source.split('?')[0].split('/');
+        const name0 = source.startsWith('@') ? `${parts0[0]}/${parts0[1]}` : parts0[0];
+        if (!existsSync(path.join(depRoot, name0)) && existsSync(path.join(localNodeModules, name0))) {
+          const native = await this.resolve(source, path.join(ROOT, 'package.json'), { ...options, skipSelf: true });
+          if (native) return native;
+        }
       }
       const qIdx = source.indexOf('?');
       const clean = qIdx >= 0 ? source.slice(0, qIdx) : source;

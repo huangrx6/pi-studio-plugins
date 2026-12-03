@@ -17,5 +17,13 @@
     "build:notes-ui": "node scripts/build-notes-ui.mjs",
     "build:workflow-ui": "node scripts/build-workflow-ui.mjs",
     "test": "node scripts/test-plugins.mjs && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@tiptap/extension-image": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/markdown": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1"
   }
 }
