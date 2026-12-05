@@ -84,7 +84,19 @@
       "summary": "在对话旁协作做 PPT：大纲规划、风格锁定、12 原型实时预览与三层质检导出。",
       "description": "依托 ppt-authoring 规范的演示文稿工作台：全面打通日常对话与临时对话（不内置模型），内置大纲 / 风格 / 幻灯片 / 质检四大视图、7 大官方风格 × 21 套无渐变合规配色、12 列网格与 12 原型毫秒级同构预览、结构化槽位直改、离线 .pptx 构建与三层质检（测量层定量检查、LibreOffice 整页与 2× 四象限渲染、OOXML 校验）。",
       "keywords": ["PPT", "幻灯片", "演示文稿", "路演", "汇报", "pptx", "slides", "presentation"],
-      "publishedAt": "2026-12-05T00:00:00.000Z"
+      "publishedAt": "2026-12-05T00:00:00.000Z",
+      "media": {
+        "cover": {
+          "dark": "previews/ppt-studio-cover-dark.webp",
+          "light": "previews/ppt-studio-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/ppt-studio-preview-dark.webp",
+          "light": "previews/ppt-studio-preview-light.webp"
+        },
+        "alt": "PPT 工坊四视图工作台：左侧 16:9 缩略图轨、中间 12 列网格图表幻灯片、底部悬浮操作栏与右侧风格及槽位抽屉",
+        "example": "帮我根据这份季度复盘材料做一份 8 页管理层汇报 PPT，先梳理大纲再给 3 套风格方案。"
+      }
     }
   }
 }

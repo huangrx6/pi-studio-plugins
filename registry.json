@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-05T03:23:14.286Z",
+  "updatedAt": "2026-12-05T03:28:30.885Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -456,6 +456,18 @@
         "slides",
         "presentation"
       ],
+      "media": {
+        "cover": {
+          "dark": "previews/ppt-studio-cover-dark.webp",
+          "light": "previews/ppt-studio-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/ppt-studio-preview-dark.webp",
+          "light": "previews/ppt-studio-preview-light.webp"
+        },
+        "alt": "PPT 工坊四视图工作台：左侧 16:9 缩略图轨、中间 12 列网格图表幻灯片、底部悬浮操作栏与右侧风格及槽位抽屉",
+        "example": "帮我根据这份季度复盘材料做一份 8 页管理层汇报 PPT，先梳理大纲再给 3 套风格方案。"
+      },
       "provides": {
         "skills": [
           "ppt-authoring"
