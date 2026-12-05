@@ -11,6 +11,7 @@ import {
   Grid2x2,
   ImagePlus,
   Layers,
+  Maximize2,
   PanelLeftClose,
   PanelLeftOpen,
   PenTool,
@@ -66,6 +67,8 @@ export function SlidesView({
   const [draftSlide, setDraftSlide] = useState<SlideEntry | null>(currentSlide);
   const [saving, setSaving] = useState(false);
   const [stageBoxWidth, setStageBoxWidth] = useState<number>(760);
+  const [dragOver, setDragOver] = useState(false);
+  const [presenting, setPresenting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -95,20 +98,25 @@ export function SlidesView({
     setDraftSlide(currentSlide ? structuredClone(currentSlide) : null);
   }, [deck.id, deck.revision, currentSlide?.id]);
 
-  // Keyboard navigation
+  // Keyboard navigation (+ Esc to exit presentation mode)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape' && presenting) {
+        setPresenting(false);
+        return;
+      }
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         if (safeIdx > 0) onSelectSlide(safeIdx - 1);
-      } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || (presenting && e.key === ' ')) {
+        if (presenting && e.key === ' ') e.preventDefault();
         if (safeIdx < slides.length - 1) onSelectSlide(safeIdx + 1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [safeIdx, slides.length, onSelectSlide]);
+  }, [safeIdx, slides.length, onSelectSlide, presenting]);
 
   const currentSlideIssues = useMemo(
     () => (deck.qa?.measure?.issues || []).filter((i) => i.slide === slideNumber),
@@ -513,8 +521,26 @@ export function SlidesView({
           </div>
         </div>
 
-        {/* Auto-fitted 16:9 Stage Viewport — strictly overflow: hidden */}
-        <div ref={viewportRef} className="ppt-stage-viewport">
+        {/* Auto-fitted 16:9 Stage Viewport — strictly overflow: hidden + drag-and-drop image upload */}
+        <div
+          ref={viewportRef}
+          className={`ppt-stage-viewport ${dragOver ? 'is-drop-active' : ''}`}
+          onDragOver={(e) => {
+            if (!supportsVisual) return;
+            e.preventDefault();
+            if (!dragOver) setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            if (!supportsVisual) return;
+            e.preventDefault();
+            setDragOver(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file && file.type.startsWith('image/')) {
+              void handleImageUpload(file);
+            }
+          }}
+        >
           <div className="ppt-stage-canvas-wrap" style={{ width: stageBoxWidth }}>
             {stageMode === 'live' && draftSlide ? (
               <SlideCanvas
@@ -613,9 +639,47 @@ export function SlidesView({
               <Sparkles size={14} />
               <span>让 AI 改这页</span>
             </button>
+
+            <span className="ppt-pill-divider" />
+
+            <button
+              type="button"
+              className="ppt-icon-btn"
+              title="沉浸放映模式（←/→ 翻页，Esc 退出）"
+              onClick={() => setPresenting(true)}
+            >
+              <Maximize2 size={14} />
+            </button>
           </div>
         </div>
       </main>
+
+      {/* Immersive Fullscreen Presentation Overlay */}
+      {presenting && draftSlide && (
+        <div className="ppt-present-overlay" onClick={() => setPresenting(false)}>
+          <div className="ppt-present-stage" onClick={(e) => e.stopPropagation()}>
+            <SlideCanvas
+              slide={draftSlide}
+              style={style}
+              pageNum={slideNumber}
+              totalPages={slides.length}
+              deckId={deck.id}
+            />
+          </div>
+          <div className="ppt-present-hud" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="ppt-icon-btn" disabled={safeIdx === 0} onClick={() => onSelectSlide(safeIdx - 1)}>
+              <ChevronLeft size={16} />
+            </button>
+            <span>{slideNumber} / {slides.length}</span>
+            <button type="button" className="ppt-icon-btn" disabled={safeIdx >= slides.length - 1} onClick={() => onSelectSlide(safeIdx + 1)}>
+              <ChevronRight size={16} />
+            </button>
+            <button type="button" className="ppt-icon-btn" title="退出放映 (Esc)" onClick={() => setPresenting(false)}>
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Right On-Demand Structured Slot Editor Drawer */}
       {drawerOpen && draftSlide && (
@@ -847,20 +911,81 @@ export function SlidesView({
 
             {proto === 'chart' && (
               <>
-                <label className="ppt-field">
-                  <span>图表类型</span>
-                  <select value={slots.chartType || 'col'} onChange={(e) => updateDraftSlot('chartType', e.target.value, true)}>
-                    <option value="col">柱状图 (col)</option>
-                    <option value="bar">横向条形图 (bar)</option>
-                    <option value="line">折线图 (line)</option>
-                    <option value="pie">饼图 (pie)</option>
-                    <option value="doughnut">环形图 (doughnut)</option>
-                  </select>
-                </label>
+                <div className="ppt-two-col-fields">
+                  <label className="ppt-field">
+                    <span>图表类型</span>
+                    <select value={slots.chartType || 'col'} onChange={(e) => updateDraftSlot('chartType', e.target.value, true)}>
+                      <option value="col">柱状图 (col)</option>
+                      <option value="bar">横向条形图 (bar)</option>
+                      <option value="line">折线图 (line)</option>
+                      <option value="pie">饼图 (pie)</option>
+                      <option value="doughnut">环形图 (doughnut)</option>
+                    </select>
+                  </label>
+                  {(slots.chartType === 'col' || slots.chartType === 'bar' || !slots.chartType) && (
+                    <label className="ppt-field">
+                      <span>柱图堆叠</span>
+                      <label className="ppt-check-inline" style={{ height: 32 }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(slots.stacked)}
+                          onChange={(e) => updateDraftSlot('stacked', e.target.checked, true)}
+                        />
+                        <span>启用堆叠</span>
+                      </label>
+                    </label>
+                  )}
+                </div>
                 <label className="ppt-field">
                   <span>分类轴（逗号分隔）</span>
                   <input value={(slots.categories || []).join(', ')} onChange={(e) => updateDraftSlot('categories', e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean))} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
+                <div className="ppt-sublist">
+                  <div className="ppt-sublist-head">
+                    <span>数据系列（{(slots.series || []).length}）</span>
+                    <button
+                      type="button"
+                      className="ppt-mini-text-btn"
+                      onClick={() => {
+                        const len = Math.max(1, (slots.categories || []).length);
+                        updateDraftSlot('series', [...(slots.series || []), { name: `系列 ${(slots.series || []).length + 1}`, values: Array(len).fill(0) }], true);
+                      }}
+                    >
+                      + 添加系列
+                    </button>
+                  </div>
+                  {(slots.series || []).map((s: any, idx: number) => (
+                    <div key={idx} className="ppt-subcard">
+                      <div className="ppt-subcard-head">
+                        <span>系列 {idx + 1}</span>
+                        {(slots.series || []).length > 1 && (
+                          <button type="button" className="ppt-mini-btn is-danger" onClick={() => updateDraftSlot('series', (slots.series || []).filter((_: any, i: number) => i !== idx), true)}>
+                            <Trash2 size={11} />
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        value={s.name || ''}
+                        placeholder="系列名称"
+                        onChange={(e) => {
+                          const next = (slots.series || []).map((it: any, i: number) => (i === idx ? { ...it, name: e.target.value } : it));
+                          updateDraftSlot('series', next);
+                        }}
+                        onBlur={() => void saveSlidePatch(draftSlide)}
+                      />
+                      <input
+                        value={(s.values || []).join(', ')}
+                        placeholder="数值（逗号分隔，如 3.2, 3.8, 4.5, 5.4）"
+                        onChange={(e) => {
+                          const vals = e.target.value.split(/[,，]/).map((n) => Number(n.trim())).map((n) => (Number.isFinite(n) ? n : 0));
+                          const next = (slots.series || []).map((it: any, i: number) => (i === idx ? { ...it, values: vals } : it));
+                          updateDraftSlot('series', next);
+                        }}
+                        onBlur={() => void saveSlidePatch(draftSlide)}
+                      />
+                    </div>
+                  ))}
+                </div>
                 <label className="ppt-field">
                   <span>右侧关键洞察（每行 1 条，最多 6 条）</span>
                   <textarea rows={4} value={(slots.takeaways || []).join('\n')} onChange={(e) => updateDraftSlot('takeaways', linesToArray(e.target.value).slice(0, 6))} onBlur={() => void saveSlidePatch(draftSlide)} />

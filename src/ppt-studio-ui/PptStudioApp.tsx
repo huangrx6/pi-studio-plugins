@@ -468,8 +468,8 @@ export function PptStudioApp() {
                   <button
                     type="button"
                     className="ppt-menu-action"
-                    disabled={!activeDeck.buildMeta?.pdfRelPath}
-                    title={activeDeck.buildMeta?.pdfRelPath ? '下载 LibreOffice 渲染的 PDF' : '请先运行构建与视觉渲染'}
+                    disabled={!activeDeck.buildMeta?.pdfRelPath && !snapshot.env.sofficeAvailable}
+                    title={snapshot.env.sofficeAvailable ? '导出 LibreOffice 渲染的 PDF（未渲染时自动构建）' : '本机未检测到 LibreOffice，无法导出 PDF'}
                     onClick={() => void exportDeck('pdf')}
                   >
                     <FileText size={13} />

@@ -134,12 +134,22 @@ test('ppt-studio v1.1: 3 physical human gates, regular/temp chat handoff, SVG vi
       /门禁拦截：风格规格 style\.json 尚未经用户锁定/,
     );
 
-    // User locks chosen style via chat confirmation gate (ppt_confirm_gate)
-    const styleConfirmed = parseResult(await tools.get('ppt_confirm_gate').execute({
-      gate: 'style',
-      userQuote: '选方案 1 深海蓝',
-      candidateId: 'navy',
-    }, { conversationId: regularConv }));
+    // Agent CANNOT self-approve style in the same turn (<4s cooldown)
+    await assert.rejects(
+      () => tools.get('ppt_confirm_gate').execute({
+        gate: 'style',
+        userQuote: '模型企图同轮自解锁',
+        candidateId: 'navy',
+      }, { conversationId: regularConv }),
+      /严禁在同一轮未经用户查看与回复就自行调用 ppt_confirm_gate/,
+    );
+
+    // User locks chosen style via privileged UI RPC (0ms instant unlock!)
+    const styleConfirmed = await ext.dataSources['ppt-data'].invoke(
+      { durableSessionId: regularConv, signal: controller.signal },
+      'confirmGate',
+      { deckId: created.id, gate: 'style', approved: true, candidateId: 'navy' },
+    );
     assert.equal(styleConfirmed.styleLocked, true);
 
     // 5. Gate 3: outline has 8 slides (>6), so agent CANNOT skip trial and write all 8 slides at once!
@@ -208,6 +218,12 @@ test('ppt-studio v1.1: 3 physical human gates, regular/temp chat handoff, SVG vi
     }, { conversationId: regularConv }));
     assert.equal(svgVis.ok, true);
     assert.ok(svgVis.image && svgVis.image.startsWith('assets/'));
+    if (svgVis.rasterized && svgVis.image.endsWith('.png')) {
+      const pngBuf = fs.readFileSync(path.join(tmpDir, 'decks', created.id, svgVis.image));
+      const pngW = pngBuf.readUInt32BE(16);
+      const pngH = pngBuf.readUInt32BE(20);
+      assert.ok(pngW > pngH, `expected cropped landscape PNG from 960x640 SVG, got ${pngW}x${pngH}`);
+    }
 
     const promptVis = parseResult(await tools.get('ppt_create_visual').execute({
       slideIndex: 1,

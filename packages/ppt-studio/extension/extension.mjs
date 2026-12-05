@@ -54,7 +54,7 @@ function summarizeSlide(slide, index) {
   };
 }
 
-function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, setBuilding }) {
+function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, setBuilding, markGateOpened, getGateOpenedAt }) {
   const deckRefSchema = {
     type: 'string',
     maxLength: 120,
@@ -76,6 +76,15 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
+        const targetDeck = store.resolveDeck(args.deckRef, convId);
+        if (targetDeck) {
+          const openedAt = getGateOpenedAt(targetDeck.id, args.gate);
+          if (openedAt && Date.now() - openedAt < 4_000) {
+            throw new Error(
+              `门禁拦截：你刚刚才提交 ${args.gate} 阶段内容，严禁在同一轮未经用户查看与回复就自行调用 ppt_confirm_gate 解锁！请立即停止工具调用，等待用户在界面点击确认按钮或在下一轮对话回复。`,
+            );
+          }
+        }
         const env = await checkEnvironment();
         const decks = store.listDecks();
         const activeDeck = args.deckRef
@@ -239,6 +248,15 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
+        const targetDeck = store.resolveDeck(args.deckRef, convId);
+        if (targetDeck) {
+          const openedAt = getGateOpenedAt(targetDeck.id, args.gate);
+          if (openedAt && Date.now() - openedAt < 4_000) {
+            throw new Error(
+              `门禁拦截：你刚刚才提交 ${args.gate} 阶段内容，严禁在同一轮未经用户查看与回复就自行调用 ppt_confirm_gate 解锁！请立即停止工具调用，等待用户在界面点击确认按钮或在下一轮对话回复。`,
+            );
+          }
+        }
         const env = await checkEnvironment();
         let targetRef = args.deckRef;
         if (!targetRef && !store.resolveDeck(null, convId)) {
@@ -251,6 +269,7 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           targetRef = created.id;
         }
         const deck = store.setOutline(targetRef, { ...args, byAgent: true }, convId);
+        markGateOpened(deck.id, 'outline');
         setHint({ deckId: deck.id, tab: 'outline', ts: Date.now() });
         safeReveal(revealPanel, convId);
         notifyAll();
@@ -303,8 +322,18 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
+        const targetDeck = store.resolveDeck(args.deckRef, convId);
+        if (targetDeck) {
+          const openedAt = getGateOpenedAt(targetDeck.id, args.gate);
+          if (openedAt && Date.now() - openedAt < 4_000) {
+            throw new Error(
+              `门禁拦截：你刚刚才提交 ${args.gate} 阶段内容，严禁在同一轮未经用户查看与回复就自行调用 ppt_confirm_gate 解锁！请立即停止工具调用，等待用户在界面点击确认按钮或在下一轮对话回复。`,
+            );
+          }
+        }
         const env = await checkEnvironment();
         const deck = store.setStyle(args.deckRef, { ...args, byAgent: true, recommendedFont: env.recommendedFont }, convId);
+        markGateOpened(deck.id, 'style');
         setHint({ deckId: deck.id, tab: 'style', ts: Date.now() });
         safeReveal(revealPanel, convId);
         notifyAll();
@@ -342,6 +371,15 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
+        const targetDeck = store.resolveDeck(args.deckRef, convId);
+        if (targetDeck) {
+          const openedAt = getGateOpenedAt(targetDeck.id, args.gate);
+          if (openedAt && Date.now() - openedAt < 4_000) {
+            throw new Error(
+              `门禁拦截：你刚刚才提交 ${args.gate} 阶段内容，严禁在同一轮未经用户查看与回复就自行调用 ppt_confirm_gate 解锁！请立即停止工具调用，等待用户在界面点击确认按钮或在下一轮对话回复。`,
+            );
+          }
+        }
         const env = await checkEnvironment();
         const deck = store.confirmGate(args.deckRef, {
           gate: args.gate,
@@ -404,6 +442,7 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
         safeReveal(revealPanel, convId);
         notifyAll();
         const awaitingTrial = deck.pendingGate === 'trial';
+        if (awaitingTrial) markGateOpened(deck.id, 'trial');
         return jsonResult({
           ok: true,
           code: deck.code,
@@ -591,8 +630,12 @@ export function activate(context) {
   const subscribers = new Set();
   const buildingDecks = new Set();
   const selectedDeckBySession = new Map();
+  const gateOpenedAt = new Map();
   let lastHint = null;
   let envSnapshot = null;
+
+  const markGateOpened = (deckId, gate) => gateOpenedAt.set(`${deckId}:${gate}`, Date.now());
+  const getGateOpenedAt = (deckId, gate) => gateOpenedAt.get(`${deckId}:${gate}`) || 0;
 
   void checkEnvironment().then((env) => {
     envSnapshot = env;
@@ -688,6 +731,8 @@ export function activate(context) {
           if (flag) buildingDecks.add(id);
           else buildingDecks.delete(id);
         },
+        markGateOpened,
+        getGateOpenedAt,
       }),
       sections: [
         {
@@ -828,8 +873,11 @@ export function activate(context) {
               if (!deck) throw new Error('文稿不存在');
               const format = params.format === 'pdf' ? 'pdf' : 'pptx';
               const deckDir = store.syncDeckFiles(deck);
-              if (format === 'pptx' && (!deck.buildMeta?.pptxRelPath || deck.qa?.deckRevision !== deck.revision)) {
-                const { qa, buildMeta } = await runBuildAndQa(deck, deckDir, { renderVisual: false });
+              const needsBuild = format === 'pdf'
+                ? (!deck.buildMeta?.pdfRelPath || deck.qa?.deckRevision !== deck.revision)
+                : (!deck.buildMeta?.pptxRelPath || deck.qa?.deckRevision !== deck.revision);
+              if (needsBuild) {
+                const { qa, buildMeta } = await runBuildAndQa(deck, deckDir, { renderVisual: format === 'pdf' });
                 store.saveBuildAndQa(deck.id, { qa, buildMeta });
                 notifyAll();
               }

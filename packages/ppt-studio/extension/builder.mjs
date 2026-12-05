@@ -264,7 +264,19 @@ export async function rasterizeSvgToPng(svgPath, outPngPath, sizePx = 1600) {
       await execFileAsync('/usr/bin/qlmanage', ['-t', '-s', String(sizePx), '-o', tmpDir, svgPath], { env, timeout: 25_000 });
       const generated = path.join(tmpDir, `${path.basename(svgPath)}.png`);
       if (fs.existsSync(generated)) {
-        fs.copyFileSync(generated, outPngPath);
+        // qlmanage pads output to a 1:1 square (often with opaque white or transparent margins);
+        // auto-crop matching outer corner padding via ImageChops.difference to preserve SVG aspect ratio.
+        const pyBin = await resolvePythonBinary();
+        try {
+          await execFileAsync(pyBin, [
+            '-c',
+            'import sys; from PIL import Image, ImageChops; im=Image.open(sys.argv[1]).convert("RGBA"); rgb=im.convert("RGB"); bg=Image.new("RGB", rgb.size, rgb.getpixel((0, rgb.size[1]-1))); bb=ImageChops.difference(rgb, bg).getbbox(); (im.crop(bb) if bb else im).save(sys.argv[2], "PNG")',
+            generated,
+            outPngPath,
+          ], { env, timeout: 10_000 });
+        } catch {
+          fs.copyFileSync(generated, outPngPath);
+        }
         return { ok: true, method: 'qlmanage', pngPath: outPngPath };
       }
     } catch {

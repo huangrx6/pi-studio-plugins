@@ -3,7 +3,7 @@
   "kind": "plugin",
   "id": "studio.ppt-studio",
   "name": "PPT 工坊",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "Pi Studio",
   "description": "依托 ppt-authoring 规范的演示文稿可视化工作台：三道人工拍板门禁（大纲确认→风格锁定→试做确认）、SVG 矢量配图与生图提示词管线、12 列网格与 12 原型实时预览、本地 .pptx 构建与三层质检，全面打通日常对话与临时对话。",
   "category": "productivity",

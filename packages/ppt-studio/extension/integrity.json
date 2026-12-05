@@ -4,17 +4,17 @@
   "files": [
     {
       "path": "builder.mjs",
-      "sha256": "2cb6727f88734246a78f3c118a095971b3ab070e8f8294244a8007408feedc28",
-      "size": 47615
+      "sha256": "1765233b4fb7315b561c72f214e59774a03d3d5018ffff71512aa8ea4952b2a1",
+      "size": 48351
     },
     {
       "path": "extension.mjs",
-      "sha256": "7b0ae5baab9de65f3a5b340da3b96326d9499e2a9e3a2bb0c21752964efe28ab",
-      "size": 35423
+      "sha256": "efdbf3160159bf9815fd7f217cae07fc4b13fb5f551e7a637cbdcd7104d7200a",
+      "size": 38250
     },
     {
       "path": "pi-studio.extension.json",
-      "sha256": "acec548d8862097a5c256a5486d28174b6192c9b68e691851b4dae5c7dcb00b0",
+      "sha256": "1690963b19dab8a7d1f8a8777a0516e8f8bdc74b2506d84c44049f4a1bf5254e",
       "size": 4047
     },
     {
@@ -88,18 +88,18 @@
       "size": 28555
     },
     {
-      "path": "ui/assets/index-CTufGRa6.js",
-      "sha256": "b862db5da22b5903cfaf5ba4b3264728b04cd8bf369a80c6332501cf2268b5ea",
-      "size": 755934
+      "path": "ui/assets/index-B4CZr5zM.js",
+      "sha256": "4e76564cc1e6006635372588c467a8b07be5dd471b7e7fc0e53b601c948f84cf",
+      "size": 759130
     },
     {
-      "path": "ui/assets/index-CXln0I7-.css",
-      "sha256": "6717901882db7cb1081fe4aac946b6a17a4b5bc9faad72c968366c1a200745d0",
-      "size": 33144
+      "path": "ui/assets/index-VzFDQlBO.css",
+      "sha256": "c8ccb1e8b182e62fe8f08b967b6c387b137b7a856b0784d2f053cf633739d146",
+      "size": 33917
     },
     {
       "path": "ui/index.html",
-      "sha256": "480e2df59dff26d42a1137dedbd80345061229a0237e491e297e33b491115987",
+      "sha256": "15d5c4fc37f5f2d931184eb8dd80a87100e32c02908412f4e1fec3929a5e68ee",
       "size": 400
     },
     {
