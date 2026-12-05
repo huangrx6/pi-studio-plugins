@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-05T03:28:30.885Z",
+  "updatedAt": "2026-12-05T03:32:52.018Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -550,7 +550,7 @@
         {
           "version": "1.0.0",
           "packagePath": "packages/ppt-studio",
-          "sha256": "b51ded4f5ae267bd6a6cfe82f4cacd27f9753cd53cbbea33edc92c810a69379c",
+          "sha256": "26ad4a79ee489002edaad6d3911788c71b9706b04bc9bef51775bf277af7fa57",
           "publishedAt": "2026-12-05T00:00:00.000Z"
         }
       ]
