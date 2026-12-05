@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": "builder.mjs",
+      "sha256": "b71b19799e0c1bd42221194c8648796baa915ce604b3ce65bc433f4f43419891",
+      "size": 42203
+    },
+    {
+      "path": "extension.mjs",
+      "sha256": "e311a01ef6d59382c258e302f7ab7de9837506fbcc03cfeee67c5e528b788b43",
+      "size": 27434
+    },
+    {
+      "path": "pi-studio.extension.json",
+      "sha256": "3db975943625bec2c9d51cc50f0c1d40bb929a189c4898bc6a9410e917e0fc66",
+      "size": 3436
+    },
+    {
+      "path": "presets.mjs",
+      "sha256": "aeaccfdbf8aa37461f23f3c6c64bc7db88ea5c176757cc14a356ac71cecb8b78",
+      "size": 30627
+    },
+    {
+      "path": "scripts/check_env.py",
+      "sha256": "ff07528bd0ff92f5bc6f95f6feda91189acba9aab887c44927354528a3ad5139",
+      "size": 6617
+    },
+    {
+      "path": "scripts/measure_pptx.py",
+      "sha256": "f59f377a889d69972bfb305faaa384700b2a4b56ff5e3f8036aee975e0981359",
+      "size": 25405
+    },
+    {
+      "path": "scripts/office/soffice.py",
+      "sha256": "6d6843ccad1dcd57a56a734ad53e7358eefc1e868ad8f72ad0c9348b62f7607e",
+      "size": 7226
+    },
+    {
+      "path": "scripts/office/validate.py",
+      "sha256": "9ce94de66bab7c33072256c4733e26a1e82c808ca6ed12adff6213334940ac6d",
+      "size": 7453
+    },
+    {
+      "path": "scripts/pptx_patch.py",
+      "sha256": "e3ad5bd7a9d198f20f78b08de9fc86edde77acf6f3ec0ea41b98b6fcce020698",
+      "size": 14223
+    },
+    {
+      "path": "scripts/render_builtin_icon.py",
+      "sha256": "347bb65b238e3920a7e549a1de42d43b68612c135c3d2f9b4d42edf5b931c8ce",
+      "size": 9683
+    },
+    {
+      "path": "scripts/slide_text.py",
+      "sha256": "b810486c7ebe40781ec654e9b72f43507b859c7e8883f975ea99a62303a5ed3c",
+      "size": 3617
+    },
+    {
+      "path": "section-projector.mjs",
+      "sha256": "905b417cc34e22c311f08dc2d8154de894b4f77dd9cf650aed0e0063bdb0e44b",
+      "size": 1733
+    },
+    {
+      "path": "skills/ppt-authoring/references/layout-and-build.md",
+      "sha256": "25d52e215ee4b4e3ff6156014279df8ae5461caac4ba4b905f8abe25f579ef6c",
+      "size": 7490
+    },
+    {
+      "path": "skills/ppt-authoring/references/qa-protocol.md",
+      "sha256": "ec56103ba4eb3481a1f1680d7b7e06a67af3393e4e70de2013297b603224c1aa",
+      "size": 3810
+    },
+    {
+      "path": "skills/ppt-authoring/references/styles-and-fonts.md",
+      "sha256": "839ab9f70ace222ab20262019ace6449ec6f4e42845d66e35a4552d910071282",
+      "size": 4744
+    },
+    {
+      "path": "skills/ppt-authoring/SKILL.md",
+      "sha256": "dcf94f56e1947b48cad17d222e9124afb4bb16da3c8083757fa07da4eed1fec3",
+      "size": 5793
+    },
+    {
+      "path": "store.mjs",
+      "sha256": "4e0bb9fbcd02ef7984d015c73905ea095769755b53b62e82a55ec470a2918c41",
+      "size": 22458
+    },
+    {
+      "path": "ui/assets/index-DFLcraT6.css",
+      "sha256": "fee2ee2f17f7c2e43093ee365e6866eabdf5ce8d31db971cfbb8d5fa9583ae12",
+      "size": 29079
+    },
+    {
+      "path": "ui/assets/index-FN3O6eNc.js",
+      "sha256": "d4b4ec906bed0bf853a53a64adf9d8bcb9ebdf34cebb6a5844f1f247faa8f850",
+      "size": 748286
+    },
+    {
+      "path": "ui/index.html",
+      "sha256": "130649dd32c982509e951a50995c2af9dd012e405c602e62ecd48383c20d1cd1",
+      "size": 400
+    },
+    {
+      "path": "vendor/pptxgen.cjs",
+      "sha256": "bfa50c54b91c19649a089ac2109e496927c83d54a86a220491795c320edf710a",
+      "size": 415319
+    }
+  ]
+}

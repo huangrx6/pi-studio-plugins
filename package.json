@@ -15,6 +15,7 @@
   "scripts": {
     "build": "node scripts/build-registry.mjs",
     "build:notes-ui": "node scripts/build-notes-ui.mjs",
+    "build:ppt-ui": "node scripts/build-ppt-studio-ui.mjs",
     "build:workflow-ui": "node scripts/build-workflow-ui.mjs",
     "test": "node scripts/test-plugins.mjs && node --test tests/*.test.mjs"
   },

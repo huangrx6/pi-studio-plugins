@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "kind": "plugin",
+  "id": "studio.ppt-studio",
+  "name": "PPT 工坊",
+  "version": "1.0.0",
+  "publisher": "Pi Studio",
+  "description": "依托 ppt-authoring 规范的演示文稿可视化工作台：大纲梳理、风格样例对比与 style.json 锁定、12 列网格与 12 原型实时预览、结构化槽位微调、本地 .pptx 构建与三层质检，全面打通日常对话与临时对话。",
+  "category": "productivity",
+  "homepage": "https://github.com/huangrx6/pi-studio-plugins",
+  "icon": "assets/icon.png",
+  "provides": {
+    "extension": { "path": "extension" },
+    "skills": [{ "path": "extension/skills/ppt-authoring" }]
+  }
+}

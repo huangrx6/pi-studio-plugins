@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "id": "studio.ppt-studio",
+  "name": "PPT 工坊",
+  "version": "1.0.0",
+  "author": "Pi Studio",
+  "publisher": "Pi Studio",
+  "license": "MIT",
+  "engines": { "piStudio": ">=0.0.13" },
+  "description": "基于 12 列网格与 12 原型的演示文稿工坊：支持常规对话与临时对话双向协作、风格样例实时对比与锁定、幻灯片即时预览、槽位直改、.pptx 构建与三层质检。",
+  "permissions": ["agent.tools", "agent.sections", "ui.panels", "ui.data", "ui.commands"],
+  "runtime": { "durableEntry": "extension.mjs" },
+  "contributes": {
+    "tools": [
+      { "name": "ppt_get_state", "description": "查询当前会话关联的演示文稿与全部文稿清单、阶段、需求简报、大纲、风格候选/已锁 style.json、页面摘要、环境能力与最新质检报告。" },
+      { "name": "ppt_create_or_attach", "description": "新建演示文稿并自动关联到当前对话/临时对话，或挂载/卸载已有文稿（PPT-xxx），同时打开右侧 PPT 工坊面板。" },
+      { "name": "ppt_set_outline", "description": "写入或更新需求简报（用途/受众/场合/核心信息）与逐页大纲（每页核心信息、原型规划与数据来源），并在大纲视图展示待确认。" },
+      { "name": "ppt_set_style", "description": "推送最多 3 套风格或配色候选方案到「风格」视图供用户对比点选，或直接锁定唯一风格真源 style.json（快路径）。" },
+      { "name": "ppt_upsert_slides", "description": "按 12 个标准原型与槽位批量创建、替换、局部更新、重排或删除幻灯片，实时校验槽位上限并同步刷新画布。" },
+      { "name": "ppt_build_and_qa", "description": "在插件私有目录构建 .pptx 并运行三层质检（测量层定量检查、文本与 OOXML 校验、以及本机可用时的 LibreOffice PNG 与 2× 四象限渲染）。" }
+    ],
+    "panels": [
+      {
+        "id": "studio",
+        "title": "PPT 工坊",
+        "description": "大纲规划、风格样例锁定、16:9 幻灯片实时预览与槽位编辑、三层质检与 .pptx 导出。",
+        "slot": "tool.view",
+        "icon": "presentation",
+        "color": "accent",
+        "view": {
+          "entry": "ui/index.html",
+          "sourceId": "ppt-data",
+          "scope": "global"
+        }
+      },
+      {
+        "id": "ppt-chip",
+        "title": "当前演示文稿",
+        "description": "显示当前对话关联的 PPT 文稿阶段、页数与质检状态。",
+        "slots": ["status.chip", "composer.below"],
+        "icon": "presentation",
+        "color": "accent",
+        "size": "compact",
+        "priority": 26,
+        "details": "studio",
+        "content": [
+          {
+            "kind": "dataView",
+            "sourceId": "user:studio.ppt-studio/ppt-chip-data",
+            "fallback": [{ "kind": "text", "text": "PPT：未挂载" }]
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "ppt",
+        "title": "打开 PPT 工坊",
+        "description": "打开演示文稿工作台，在对话旁协作制作与预览幻灯片。",
+        "placement": "composer",
+        "action": { "kind": "openPanel", "panelId": "studio" }
+      }
+    ],
+    "dataSources": [
+      { "id": "ppt-data", "title": "PPT 工坊主数据" },
+      { "id": "ppt-chip-data", "title": "当前会话 PPT 状态摘要" }
+    ]
+  }
+}
