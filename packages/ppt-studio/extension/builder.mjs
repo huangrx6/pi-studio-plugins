@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -14,6 +16,63 @@ const VENDOR_PPTXGEN = path.join(HERE, 'vendor/pptxgen.cjs');
 
 let cachedPptxGen = null;
 let cachedEnvInfo = null;
+let cachedPythonBin = null;
+
+/**
+ * Electron GUI apps on macOS inherit a minimal PATH (/usr/bin:/bin) missing
+ * Homebrew, /usr/local/bin, and LibreOffice. Enrich PATH for all child processes.
+ */
+function buildEnhancedEnv() {
+  const extraPaths = process.platform === 'darwin'
+    ? [
+      '/opt/homebrew/bin',
+      '/opt/homebrew/sbin',
+      '/usr/local/bin',
+      '/Applications/LibreOffice.app/Contents/MacOS',
+      path.join(os.homedir(), '.local/bin'),
+      '/Library/Frameworks/Python.framework/Versions/Current/bin',
+    ]
+    : ['/usr/local/bin', path.join(os.homedir(), '.local/bin')];
+
+  const existing = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const merged = [...new Set([...extraPaths, ...existing])].join(path.delimiter);
+  return { ...process.env, PATH: merged };
+}
+
+async function resolvePythonBinary(force = false) {
+  if (cachedPythonBin && !force) return cachedPythonBin;
+  const env = buildEnhancedEnv();
+  const candidates = process.platform === 'darwin'
+    ? [
+      '/opt/homebrew/bin/python3',
+      '/usr/local/bin/python3',
+      '/Library/Frameworks/Python.framework/Versions/Current/bin/python3',
+      'python3',
+      '/usr/bin/python3',
+    ]
+    : ['python3', 'python'];
+
+  let firstWorking = null;
+  for (const bin of candidates) {
+    if (bin.startsWith('/') && !fs.existsSync(bin)) continue;
+    try {
+      await execFileAsync(bin, ['-c', 'import pptx, PIL, lxml'], { env, timeout: 6_000 });
+      cachedPythonBin = bin;
+      return bin;
+    } catch {
+      if (!firstWorking) {
+        try {
+          await execFileAsync(bin, ['--version'], { env, timeout: 4_000 });
+          firstWorking = bin;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  cachedPythonBin = firstWorking || 'python3';
+  return cachedPythonBin;
+}
 
 function getPptxGen() {
   if (!cachedPptxGen) {
@@ -104,26 +163,32 @@ class Grid {
 
 async function runPython(scriptName, args = [], timeout = 60_000) {
   const scriptPath = path.join(SCRIPTS_DIR, scriptName);
+  const pyBin = await resolvePythonBinary();
+  const env = buildEnhancedEnv();
   try {
-    const { stdout, stderr } = await execFileAsync('python3', [scriptPath, ...args], {
+    const { stdout, stderr } = await execFileAsync(pyBin, [scriptPath, ...args], {
+      env,
       timeout,
       maxBuffer: 8 * 1024 * 1024,
     });
-    return { ok: true, code: 0, stdout: stdout || '', stderr: stderr || '' };
+    return { ok: true, code: 0, stdout: stdout || '', stderr: stderr || '', pyBin };
   } catch (error) {
     return {
       ok: false,
       code: typeof error.code === 'number' ? error.code : 1,
       stdout: error.stdout || '',
       stderr: error.stderr || error.message || '',
+      pyBin,
     };
   }
 }
 
 export async function checkEnvironment(force = false) {
   if (cachedEnvInfo && !force) return cachedEnvInfo;
+  const pyBin = await resolvePythonBinary(force);
   const fallback = {
     checkedAt: Date.now(),
+    pythonBin: pyBin,
     pythonOk: false,
     depsOk: false,
     sofficeAvailable: false,
@@ -145,13 +210,16 @@ export async function checkEnvironment(force = false) {
         && (pyModules.PIL ?? pyModules.Pillow ?? parsed.python_deps?.Pillow) !== false
         && (pyModules.lxml ?? parsed.python_deps?.lxml) !== false,
       );
+      const detectedFont = parsed.recommended_font || parsed.fonts?.recommended_font;
+      const recommendedFont = (detectedFont && detectedFont !== 'Arial') ? detectedFont : fallback.recommendedFont;
       cachedEnvInfo = {
         checkedAt: Date.now(),
+        pythonBin: pyBin,
         pythonOk: true,
         depsOk,
         sofficeAvailable: sofficeOk,
         pdftoppmAvailable: pdftoppmOk,
-        recommendedFont: parsed.recommended_font || parsed.fonts?.recommended_font || fallback.recommendedFont,
+        recommendedFont,
         cjkFonts: parsed.cjk_fonts || parsed.fonts?.cjk_fonts || [],
         raw: parsed,
       };
@@ -162,6 +230,78 @@ export async function checkEnvironment(force = false) {
   }
   cachedEnvInfo = fallback;
   return cachedEnvInfo;
+}
+
+/**
+ * Sanitize model-authored SVG and rasterize it into a crisp high-DPI PNG so
+ * PowerPoint embeds a distortion-free bitmap while the UI shows vector clarity.
+ */
+export function sanitizeSvgMarkup(rawSvg) {
+  let svg = String(rawSvg || '').trim();
+  if (!svg.includes('<svg')) {
+    throw new Error('SVG 内容必须包含 <svg> 根元素');
+  }
+  svg = svg
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+  if (!/xmlns=/.test(svg)) {
+    svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  }
+  return svg;
+}
+
+export async function rasterizeSvgToPng(svgPath, outPngPath, sizePx = 1600) {
+  const env = buildEnhancedEnv();
+  const outDir = path.dirname(outPngPath);
+  fs.mkdirSync(outDir, { recursive: true });
+
+  // 1. macOS native WebKit/CoreGraphics qlmanage (fast, full PingFang SC support)
+  if (process.platform === 'darwin' && fs.existsSync('/usr/bin/qlmanage')) {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-svg-ql-'));
+    try {
+      await execFileAsync('/usr/bin/qlmanage', ['-t', '-s', String(sizePx), '-o', tmpDir, svgPath], { env, timeout: 25_000 });
+      const generated = path.join(tmpDir, `${path.basename(svgPath)}.png`);
+      if (fs.existsSync(generated)) {
+        fs.copyFileSync(generated, outPngPath);
+        return { ok: true, method: 'qlmanage', pngPath: outPngPath };
+      }
+    } catch {
+      // fall through
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  // 2. rsvg-convert (Linux / Homebrew librsvg)
+  try {
+    await execFileAsync('rsvg-convert', ['-w', String(sizePx), '-o', outPngPath, svgPath], { env, timeout: 20_000 });
+    if (fs.existsSync(outPngPath)) {
+      return { ok: true, method: 'rsvg-convert', pngPath: outPngPath };
+    }
+  } catch {
+    // fall through
+  }
+
+  // 3. LibreOffice headless fallback
+  try {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-svg-lo-'));
+    try {
+      await execFileAsync('soffice', ['--headless', '--convert-to', 'png', '--outdir', tmpDir, svgPath], { env, timeout: 30_000 });
+      const candidate = path.join(tmpDir, `${path.basename(svgPath, path.extname(svgPath))}.png`);
+      if (fs.existsSync(candidate)) {
+        fs.copyFileSync(candidate, outPngPath);
+        return { ok: true, method: 'soffice', pngPath: outPngPath };
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  } catch {
+    // fall through
+  }
+
+  return { ok: false, method: 'none', pngPath: null };
 }
 
 async function ensureIconPng(iconSpec, colorHex, cacheDir) {
@@ -368,58 +508,63 @@ const PROTOTYPES = {
   cover(h, grid, slots, meta) {
     const slide = h.newSlide(h.C.bg);
     const hasImg = slots.image && fs.existsSync(slots.image);
-    const textCol = hasImg ? grid.span(1, 7) : grid.span(1, 9);
+    const textCol = grid.span(1, 7);
 
     if (slots.eyebrow) {
       slide.addText(slots.eyebrow, {
         objectName: 'cover-eyebrow', isTextBox: true,
-        x: textCol.x, y: 1.5, w: textCol.w, h: 0.45,
+        x: textCol.x, y: 1.45, w: textCol.w, h: 0.45,
         fontFace: h.F.body, fontSize: Math.max(14, h.R.bodySize), bold: true,
         color: h.C.accent, charSpacing: 1.5, align: 'left', valign: 'middle', margin: 0,
       });
     }
     slide.addText(slots.title || '演示文稿标题', {
       objectName: 'cover-title', isTextBox: true,
-      x: textCol.x, y: 2.1, w: textCol.w, h: 2.1,
+      x: textCol.x, y: 2.05, w: textCol.w, h: 2.1,
       fontFace: h.F.title, fontSize: h.R.coverTitleSize, bold: true,
       color: h.C.primary, align: 'left', valign: 'middle', margin: 0,
     });
     if (slots.subtitle) {
       slide.addText(slots.subtitle, {
         objectName: 'cover-subtitle', isTextBox: true,
-        x: textCol.x, y: 4.45, w: textCol.w, h: 0.9,
-        fontFace: h.F.body, fontSize: 20, color: h.C.muted,
+        x: textCol.x, y: 4.45, w: textCol.w, h: 0.95,
+        fontFace: h.F.body, fontSize: 19, color: h.C.muted,
         align: 'left', valign: 'top', margin: 0,
       });
     }
     if (slots.meta) {
       slide.addText(slots.meta, {
         objectName: 'cover-meta', isTextBox: true,
-        x: textCol.x, y: 5.85, w: textCol.w, h: 0.5,
+        x: textCol.x, y: 5.9, w: textCol.w, h: 0.5,
         fontFace: h.F.body, fontSize: 14, color: h.C.muted,
         align: 'left', valign: 'middle', margin: 0,
       });
     }
     if (hasImg) {
       const imgCol = grid.span(8, 5);
-      const fit = fitRectPreserveRatio({ x: imgCol.x, y: 1.2, w: imgCol.w, h: 5.1 }, slots.image);
+      const fit = fitRectPreserveRatio({ x: imgCol.x, y: 1.15, w: imgCol.w, h: 5.2 }, slots.image);
       slide.addImage({ path: path.resolve(slots.image), ...fit });
     } else {
-      const motifCol = grid.span(10, 3);
-      slide.addShape(meta.pptx.ShapeType.ellipse, {
-        objectName: 'cover-motif-outer',
-        x: motifCol.x + 0.1, y: 2.0, w: 2.8, h: 2.8,
-        fill: { color: h.C.surface }, line: { color: h.C.border, width: 1.5 },
+      // Architectural structured geometric panel (clean editorial keynote feel, 0 overlaps)
+      const panelCol = grid.span(9, 4);
+      const panel = { x: panelCol.x, y: 1.15, w: panelCol.w, h: 5.2 };
+      h.addCard(slide, panel, { fill: h.C.surface, lineColor: h.C.border, name: 'cover-visual-panel' });
+      // Structured geometric blocks inside panel (spaced >= 0.35" apart)
+      slide.addShape(meta.pptx.ShapeType.roundRect, {
+        objectName: 'cover-geo-hero',
+        x: panel.x + 0.45, y: panel.y + 0.5, w: panel.w - 0.9, h: 1.9,
+        rectRadius: h.R.cardRadius, fill: { color: h.C.primary }, line: { color: h.C.primary, width: 0 },
       });
-      slide.addShape(meta.pptx.ShapeType.ellipse, {
-        objectName: 'cover-motif-inner',
-        x: motifCol.x + 0.75, y: 2.65, w: 1.5, h: 1.5,
-        fill: { color: h.C.primary }, line: { color: h.C.primary, width: 0 },
+      slide.addShape(meta.pptx.ShapeType.roundRect, {
+        objectName: 'cover-geo-left',
+        x: panel.x + 0.45, y: panel.y + 2.75, w: (panel.w - 1.25) * 0.56, h: 1.9,
+        rectRadius: h.R.cardRadius, fill: { color: h.C.secondary }, line: { color: h.C.secondary, width: 0 },
       });
-      slide.addShape(meta.pptx.ShapeType.ellipse, {
-        objectName: 'cover-motif-dot',
-        x: motifCol.x + 2.2, y: 1.1, w: 0.55, h: 0.55,
-        fill: { color: h.C.accent }, line: { color: h.C.accent, width: 0 },
+      slide.addShape(meta.pptx.ShapeType.roundRect, {
+        objectName: 'cover-geo-right',
+        x: panel.x + 0.45 + (panel.w - 1.25) * 0.56 + 0.35, y: panel.y + 2.75,
+        w: (panel.w - 1.25) * 0.44, h: 1.9,
+        rectRadius: h.R.cardRadius, fill: { color: h.C.accent }, line: { color: h.C.accent, width: 0 },
       });
     }
     return slide;
@@ -542,13 +687,11 @@ const PROTOTYPES = {
       slide.addImage({ path: path.resolve(slots.image), ...fit });
     } else {
       h.addCard(slide, visBox, { fill: h.C.surface, lineColor: h.C.secondary, name: 'split-visual-card' });
-      if (slots.icon) {
-        h.addIconBadge(slide, visBox.x + (visBox.w - 0.9) / 2, visBox.y + 1.1, 0.9, slots.icon, h.C.primary, 'FFFFFF');
-      }
-      slide.addText(slots.visualNote || '图示区域', {
+      h.addIconBadge(slide, visBox.x + (visBox.w - 0.86) / 2, visBox.y + 1.0, 0.86, slots.icon || 'fa/FaLayerGroup', h.C.primary, 'FFFFFF');
+      slide.addText(slots.visualNote || (slots.imagePrompt ? '配图待替换（已附生图提示词）' : '图示区域'), {
         objectName: 'split-visual-note', isTextBox: true,
-        x: visBox.x + 0.4, y: visBox.y + 2.3, w: visBox.w - 0.8, h: 1.6,
-        fontFace: h.F.body, fontSize: 16, color: h.C.muted,
+        x: visBox.x + 0.45, y: visBox.y + 2.2, w: visBox.w - 0.9, h: 1.9,
+        fontFace: h.F.body, fontSize: 15, color: h.C.muted,
         align: 'center', valign: 'top', margin: 0,
       });
     }
@@ -949,7 +1092,6 @@ export async function runBuildAndQa(deck, deckDir, { renderVisual = true } = {})
             });
           }
         }
-        // Fallback if measure_pptx returns flat issues array
         if (issues.length === 0 && Array.isArray(parsed.issues)) {
           for (const err of parsed.issues) {
             issues.push({
@@ -1116,6 +1258,8 @@ export function readDeckFileBase64(deckDir, relPath) {
     ? 'image/png'
     : ext === '.jpg' || ext === '.jpeg'
     ? 'image/jpeg'
+    : ext === '.svg'
+    ? 'image/svg+xml'
     : 'application/octet-stream';
   return {
     filename: path.basename(full),

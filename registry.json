@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-05T03:32:52.018Z",
+  "updatedAt": "2026-12-05T03:59:03.872Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -484,19 +484,21 @@
           "path": "extension",
           "id": "studio.ppt-studio",
           "name": "PPT 工坊",
-          "description": "基于 12 列网格与 12 原型的演示文稿工坊：支持常规对话与临时对话双向协作、风格样例实时对比与锁定、幻灯片即时预览、槽位直改、.pptx 构建与三层质检。",
+          "description": "基于 12 列网格与 12 原型的演示文稿工坊：内置大纲/风格/试做三道人工拍板门禁、SVG 矢量配图与生图提示词管线、4 视图极简工作台、.pptx 离线构建与三层质检。",
           "tools": [
             "ppt_get_state",
             "ppt_create_or_attach",
             "ppt_set_outline",
             "ppt_set_style",
+            "ppt_confirm_gate",
             "ppt_upsert_slides",
+            "ppt_create_visual",
             "ppt_build_and_qa"
           ],
           "toolDetails": [
             {
               "name": "ppt_get_state",
-              "description": "查询当前会话关联的演示文稿与全部文稿清单、阶段、需求简报、大纲、风格候选/已锁 style.json、页面摘要、环境能力与最新质检报告。"
+              "description": "查询当前会话关联文稿的完整状态、三道门禁状态（大纲/风格/试做）、大纲、风格候选/style.json、页面摘要、环境能力与最新质检报告。"
             },
             {
               "name": "ppt_create_or_attach",
@@ -504,15 +506,23 @@
             },
             {
               "name": "ppt_set_outline",
-              "description": "写入或更新需求简报（用途/受众/场合/核心信息）与逐页大纲（每页核心信息、原型规划与数据来源），并在大纲视图展示待确认。"
+              "description": "写入需求简报与逐页大纲（每页核心信息、唯一原型与配图/数据规划），写入后进入「待用户确认大纲」门禁，模型必须停下来等待用户确认。"
             },
             {
               "name": "ppt_set_style",
-              "description": "推送最多 3 套风格或配色候选方案到「风格」视图供用户对比点选，或直接锁定唯一风格真源 style.json（快路径）。"
+              "description": "推送最多 3 套风格或配色候选方案到「风格」视图供用户实时对比与人工拍板锁定（不得擅自跳过用户锁定 style.json）。"
+            },
+            {
+              "name": "ppt_confirm_gate",
+              "description": "仅当用户在对话中明确回复确认大纲、选定风格方案或认可试做结果后，由模型引用用户原话解锁对应门禁；未获用户回复严禁自行调用。"
             },
             {
               "name": "ppt_upsert_slides",
-              "description": "按 12 个标准原型与槽位批量创建、替换、局部更新、重排或删除幻灯片，实时校验槽位上限并同步刷新画布。"
+              "description": "按 12 个标准原型与槽位写入、局部更新、重排或删除幻灯片。受物理门禁保护：大纲未确认或风格未锁定时自动拦截；大纲超 6 页且试做未确认时最多写 6 页。"
+            },
+            {
+              "name": "ppt_create_visual",
+              "description": "为指定幻灯片生成高质量配图：支持传入主题配色 SVG 自动转高清 PNG（无生图模型时首选）、导入本地截图路径，或写入生图提示词卡片供用户一键复制上传。"
             },
             {
               "name": "ppt_build_and_qa",
@@ -523,14 +533,14 @@
             {
               "id": "studio",
               "title": "PPT 工坊",
-              "description": "大纲规划、风格样例锁定、16:9 幻灯片实时预览与槽位编辑、三层质检与 .pptx 导出。",
+              "description": "大纲确认、风格样例对比与锁定、16:9 幻灯片实时预览与槽位编辑、三层质检与 .pptx 导出。",
               "slot": "tool.view",
               "scope": "global"
             },
             {
               "id": "ppt-chip",
               "title": "当前演示文稿",
-              "description": "显示当前对话关联的 PPT 文稿阶段、页数与质检状态。",
+              "description": "显示当前对话关联的 PPT 文稿阶段、门禁状态与页数。",
               "slot": "",
               "scope": ""
             }
@@ -548,9 +558,9 @@
       "icon": "assets/icon.png",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "packagePath": "packages/ppt-studio",
-          "sha256": "26ad4a79ee489002edaad6d3911788c71b9706b04bc9bef51775bf277af7fa57",
+          "sha256": "afea47f5b67596825e8233c852afc339827167c47350739c9b8192fdcf6f6270",
           "publishedAt": "2026-12-05T00:00:00.000Z"
         }
       ]

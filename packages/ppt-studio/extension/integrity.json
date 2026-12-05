@@ -4,18 +4,18 @@
   "files": [
     {
       "path": "builder.mjs",
-      "sha256": "b71b19799e0c1bd42221194c8648796baa915ce604b3ce65bc433f4f43419891",
-      "size": 42203
+      "sha256": "2cb6727f88734246a78f3c118a095971b3ab070e8f8294244a8007408feedc28",
+      "size": 47615
     },
     {
       "path": "extension.mjs",
-      "sha256": "e311a01ef6d59382c258e302f7ab7de9837506fbcc03cfeee67c5e528b788b43",
-      "size": 27434
+      "sha256": "7b0ae5baab9de65f3a5b340da3b96326d9499e2a9e3a2bb0c21752964efe28ab",
+      "size": 35423
     },
     {
       "path": "pi-studio.extension.json",
-      "sha256": "3db975943625bec2c9d51cc50f0c1d40bb929a189c4898bc6a9410e917e0fc66",
-      "size": 3436
+      "sha256": "acec548d8862097a5c256a5486d28174b6192c9b68e691851b4dae5c7dcb00b0",
+      "size": 4047
     },
     {
       "path": "presets.mjs",
@@ -59,8 +59,8 @@
     },
     {
       "path": "section-projector.mjs",
-      "sha256": "905b417cc34e22c311f08dc2d8154de894b4f77dd9cf650aed0e0063bdb0e44b",
-      "size": 1733
+      "sha256": "27c0764916e24f826a5869f051dcc371ef4bc02b01b4a58c095275d47985d70d",
+      "size": 2288
     },
     {
       "path": "skills/ppt-authoring/references/layout-and-build.md",
@@ -79,27 +79,27 @@
     },
     {
       "path": "skills/ppt-authoring/SKILL.md",
-      "sha256": "dcf94f56e1947b48cad17d222e9124afb4bb16da3c8083757fa07da4eed1fec3",
-      "size": 5793
+      "sha256": "a11c5c8a1017894818d250fbf2cb312c2c110cabfbc789ba418a3280465bd6db",
+      "size": 4683
     },
     {
       "path": "store.mjs",
-      "sha256": "4e0bb9fbcd02ef7984d015c73905ea095769755b53b62e82a55ec470a2918c41",
-      "size": 22458
+      "sha256": "3522a2a060b5331edb420f5d654f976c2dd5a7286d9c9aeadd790ddb08eabcfe",
+      "size": 28555
     },
     {
-      "path": "ui/assets/index-DFLcraT6.css",
-      "sha256": "fee2ee2f17f7c2e43093ee365e6866eabdf5ce8d31db971cfbb8d5fa9583ae12",
-      "size": 29079
+      "path": "ui/assets/index-CTufGRa6.js",
+      "sha256": "b862db5da22b5903cfaf5ba4b3264728b04cd8bf369a80c6332501cf2268b5ea",
+      "size": 755934
     },
     {
-      "path": "ui/assets/index-FN3O6eNc.js",
-      "sha256": "d4b4ec906bed0bf853a53a64adf9d8bcb9ebdf34cebb6a5844f1f247faa8f850",
-      "size": 748286
+      "path": "ui/assets/index-CXln0I7-.css",
+      "sha256": "6717901882db7cb1081fe4aac946b6a17a4b5bc9faad72c968366c1a200745d0",
+      "size": 33144
     },
     {
       "path": "ui/index.html",
-      "sha256": "130649dd32c982509e951a50995c2af9dd012e405c602e62ecd48383c20d1cd1",
+      "sha256": "480e2df59dff26d42a1137dedbd80345061229a0237e491e297e33b491115987",
       "size": 400
     },
     {

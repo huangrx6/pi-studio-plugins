@@ -10,10 +10,22 @@ const COLOR_KEYS: Array<{ key: keyof StyleSpec['colors']; label: string }> = [
   { key: 'border', label: '细边框' },
   { key: 'text', label: '正文文字' },
   { key: 'muted', label: '次要标注' },
-  { key: 'primary', label: '主色 (65%)' },
-  { key: 'secondary', label: '辅色 (25%)' },
-  { key: 'accent', label: '强调色 (10%)' },
+  { key: 'primary', label: '主色 65%' },
+  { key: 'secondary', label: '辅色 25%' },
+  { key: 'accent', label: '强调 10%' },
 ];
+
+function stylesEqual(a: StyleSpec | null, b: StyleSpec | null): boolean {
+  if (!a || !b) return false;
+  return a.name === b.name
+    && a.colors.bg === b.colors.bg
+    && a.colors.surface === b.colors.surface
+    && a.colors.primary === b.colors.primary
+    && a.colors.secondary === b.colors.secondary
+    && a.colors.accent === b.colors.accent
+    && a.fonts.title === b.fonts.title
+    && a.rules.titleAlign === b.rules.titleAlign;
+}
 
 function buildSampleSlides(deck: DeckRecord): SlideEntry[] {
   const existing = deck.slides || [];
@@ -44,21 +56,9 @@ function buildSampleSlides(deck: DeckRecord): SlideEntry[] {
         title: outlineHeads[0]?.title || `${title}：三项核心洞察`,
         source: deck.brief?.materialsSummary || '真实主题样例',
         items: [
-          {
-            icon: 'fa/FaChartLine',
-            heading: outlineHeads[0]?.title || '聚焦核心方向',
-            body: outlineHeads[0]?.coreMessage || core,
-          },
-          {
-            icon: 'fa/FaUsers',
-            heading: outlineHeads[1]?.title || '贴合受众诉求',
-            body: outlineHeads[1]?.coreMessage || (deck.brief?.audience ? `面向 ${deck.brief.audience} 输出清晰行动结论。` : '用结构化卡片呈现核心论点，杜绝大段文字堆砌。'),
-          },
-          {
-            icon: 'fa/FaFlag',
-            heading: outlineHeads[2]?.title || '明确推进节奏',
-            body: outlineHeads[2]?.coreMessage || '先试做验证版式与风格，确认后再全量交付。',
-          },
+          { icon: 'fa/FaChartLine', heading: outlineHeads[0]?.title || '聚焦核心方向', body: outlineHeads[0]?.coreMessage || core },
+          { icon: 'fa/FaUsers', heading: outlineHeads[1]?.title || '贴合受众诉求', body: outlineHeads[1]?.coreMessage || '结构化卡片呈现核心论点，杜绝大段文字堆砌。' },
+          { icon: 'fa/FaFlag', heading: outlineHeads[2]?.title || '明确推进节奏', body: outlineHeads[2]?.coreMessage || '先试做 4–6 页确认风格，再全量交付。' },
         ],
       },
     },
@@ -67,10 +67,10 @@ function buildSampleSlides(deck: DeckRecord): SlideEntry[] {
       prototype: 'stats',
       slots: {
         title: `${title}：关键量化维度`,
-        source: '示意口径（正式页按实际素材填写）',
+        source: '样式预览数据',
         metrics: [
           { icon: 'fa/FaRocket', value: '12 列', label: '标准网格约束', detail: '卡片对齐误差 ≤ 0.05 英寸' },
-          { icon: 'fa/FaCheckCircle', value: '0 错误', label: '测量层硬门禁', detail: '杜绝文字溢出、越界与遮挡' },
+          { icon: 'fa/FaCheckCircle', value: '0 错误', label: '测量层门禁', detail: '杜绝文字溢出、越界与遮挡' },
           { icon: 'fa/FaClock', value: '16:9', label: '宽屏演示比例', detail: '纯色无渐变，PowerPoint 精准复现' },
         ],
       },
@@ -79,20 +79,20 @@ function buildSampleSlides(deck: DeckRecord): SlideEntry[] {
       id: 'sample-compare',
       prototype: 'compare',
       slots: {
-        title: '视觉方案对比效果示意',
+        title: '视觉层次与重点对比',
         source: deck.brief?.purpose || '风格样例',
         columns: [
           {
             tag: '信息层级',
             heading: '清晰主次与呼吸感',
             highlight: false,
-            points: ['标题 ≥ 36pt、正文 ≥ 14pt', '正文与卡片统一左对齐', '单一主色与克制留白'],
+            points: ['标题 ≥ 36pt、正文 ≥ 14pt', '正文与卡片统一左对齐', '克制留白与统一视觉母题'],
           },
           {
             tag: '强调焦点',
             heading: '单点突出核心结论',
             highlight: true,
-            points: ['仅用 10% 强调色标注推荐项', '严禁装饰色条、渐变与模糊阴影', '确保投影与阅读版均高对比可读'],
+            points: ['10% 强调色聚焦关键结论', '无渐变、无毛玻璃、无装饰色条', '投影与阅读版均高对比可读'],
           },
         ],
       },
@@ -113,28 +113,26 @@ export function StyleView({
   styleFamilies: StyleFamilyPreset[];
   onJumpTab: (tab: 'slides') => void;
 }) {
-  const [draftStyle, setDraftStyle] = useState<StyleSpec | null>(deck.style);
+  // previewStyle ALWAYS responds to user clicks (even when deck.styleLocked === true!)
+  const [previewStyle, setPreviewStyle] = useState<StyleSpec | null>(deck.style);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string>(deck.style?.familyId || styleFamilies[0]?.id || 'business');
   const [showCustom, setShowCustom] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setDraftStyle(deck.style);
+    setPreviewStyle(deck.style);
     if (deck.style?.familyId) setSelectedFamilyId(deck.style.familyId);
   }, [deck.id, deck.revision]);
 
   const sampleSlides = useMemo(() => buildSampleSlides(deck), [deck]);
   const currentFamily = styleFamilies.find((f) => f.id === selectedFamilyId) || styleFamilies[0];
-  const activeStyle = draftStyle || deck.style;
+  const activeStyle = previewStyle || deck.style;
+  const hasUnsavedPreview = Boolean(activeStyle && deck.style && !stylesEqual(activeStyle, deck.style));
 
-  function pickPreset(family: StyleFamilyPreset, paletteIndex: number) {
-    if (deck.styleLocked) {
-      notifyHost('当前 style.json 已锁定，请先点击「解锁调整风格」后再切换', 'warning');
-      return;
-    }
+  function buildFromPreset(family: StyleFamilyPreset, paletteIndex: number): StyleSpec {
     const palette = family.palettes[paletteIndex] || family.palettes[0];
     const base = activeStyle || ({} as StyleSpec);
-    const next: StyleSpec = {
+    return {
       ...base,
       name: `${family.name} · ${palette.label}`,
       familyId: family.id,
@@ -156,39 +154,31 @@ export function StyleView({
         titleAlign: 'left', titleSize: 36, coverTitleSize: 44, bodySize: 15, captionSize: 11, cardRadius: 0.12,
       },
     };
-    setDraftStyle(next);
   }
 
   function updateColor(key: keyof StyleSpec['colors'], rawHex: string) {
-    if (!activeStyle || deck.styleLocked) return;
+    if (!activeStyle) return;
     const cleaned = rawHex.replace(/^#/, '').toUpperCase().slice(0, 6);
-    setDraftStyle({
+    setPreviewStyle({
       ...activeStyle,
-      colors: {
-        ...activeStyle.colors,
-        [key]: cleaned,
-      },
+      colors: { ...activeStyle.colors, [key]: cleaned },
     });
   }
 
-  async function lockAndOptionallyNotify(notifyAi: boolean) {
+  async function applyAndLock(notifyAi: boolean) {
     if (!activeStyle) return;
     setSaving(true);
     try {
-      await invoke('setStyle', {
-        deckId: deck.id,
-        style: activeStyle,
-        lock: true,
-      });
+      await invoke('setStyle', { deckId: deck.id, style: activeStyle, lock: true });
       notifyHost(`已锁定 style.json：${activeStyle.name}`, 'success');
       if (notifyAi) {
-        const hasSlides = deck.slides.length > 0;
-        dispatchToAi(
-          conversationId,
-          hasSlides
-            ? `我已在 PPT 工坊将文稿 ${deck.code} 的风格锁定为「${activeStyle.name}」，请按锁定后的 style.json 重新调用 ppt_build_and_qa 构建并核查质检。`
-            : `我已在 PPT 工坊选定并锁定了文稿 ${deck.code} 的风格规格 style.json（「${activeStyle.name}」，主色 #${activeStyle.colors.primary}，强调色 #${activeStyle.colors.accent}，字体 ${activeStyle.fonts.title}）。请严格按此规格与大纲，先调用 ppt_upsert_slides 试做 4–6 页核心幻灯片（若总页数 ≤6 则全量制作），再跑 ppt_build_and_qa 质检。`,
-        );
+        const isLongDeck = deck.outline.length > 6;
+        const prompt = deck.slides.length > 0
+          ? `我已在 PPT 工坊将文稿 ${deck.code} 的风格更新并锁定为「${activeStyle.name}」，请重新运行 ppt_build_and_qa 检查新风格下的渲染与质检效果。`
+          : isLongDeck
+          ? `我已在 PPT 工坊选定并锁定了文稿 ${deck.code} 的风格 style.json（「${activeStyle.name}」，主色 #${activeStyle.colors.primary}，强调色 #${activeStyle.colors.accent}，字体 ${activeStyle.fonts.title}）。请先只试做 4–6 页核心代表页（封面、要点、数据/图表、最难页与结尾），用 ppt_create_visual(svg) 为需要图示的页面配好矢量图，并跑 ppt_build_and_qa 质检，然后停下来等我确认试做效果。`
+          : `我已在 PPT 工坊选定并锁定了文稿 ${deck.code} 的风格 style.json（「${activeStyle.name}」，主色 #${activeStyle.colors.primary}，强调色 #${activeStyle.colors.accent}，字体 ${activeStyle.fonts.title}）。请按大纲调用 ppt_upsert_slides 生成全部 ${deck.outline.length || 5} 页，用 ppt_create_visual(svg) 配好视觉图，再调用 ppt_build_and_qa 完成质检。`;
+        dispatchToAi(conversationId, prompt);
         onJumpTab('slides');
       }
     } catch (err) {
@@ -202,7 +192,7 @@ export function StyleView({
     setSaving(true);
     try {
       await invoke('setStyle', { deckId: deck.id, unlock: true });
-      notifyHost('已解锁 style.json，现在可以切换或微调配色', 'info');
+      notifyHost('已解锁 style.json', 'info');
     } catch (err) {
       notifyHost(err instanceof Error ? err.message : '解锁失败', 'error');
     } finally {
@@ -213,147 +203,94 @@ export function StyleView({
   function askAiCandidates() {
     dispatchToAi(
       conversationId,
-      `请调用 ppt_get_state 查看文稿 ${deck.code}（「${deck.title}」）的主题和受众，调用 ppt_set_style 为我推荐 3 套最合适的风格或配色方案（只使用 6 位无渐变纯色与环境字体 ${env.recommendedFont}），供我在「风格」页签对比锁定。`,
+      `请调用 ppt_get_state 查看文稿 ${deck.code}（「${deck.title}」）的主题和受众，调用 ppt_set_style 为我推送 3 套贴合气质的风格/配色候选方案（6 位 hex 不带 #，无渐变，字体 ${env.recommendedFont}），推送后停下来等我在「风格」页签预览对比并锁定。`,
     );
   }
 
   return (
-    <div className="ppt-scroll-view">
-      {/* Lock Status & Action Banner */}
-      <section className="ppt-section-card ppt-style-lock-bar">
-        <div className="ppt-style-lock-info">
-          <div className={`ppt-lock-badge ${deck.styleLocked ? 'is-locked' : 'is-open'}`}>
-            {deck.styleLocked ? <Lock size={14} /> : <Unlock size={14} />}
-            <span>{deck.styleLocked ? 'style.json 已锁定' : '风格尚未锁定'}</span>
+    <div className="ppt-split-pane">
+      {/* Left Fixed Style Control Column */}
+      <aside className="ppt-side-col">
+        {/* Human Gate 2 Lock Control Card */}
+        <div className={`ppt-gate-card ${!deck.styleLocked || hasUnsavedPreview ? 'is-pending' : 'is-approved'}`}>
+          <div className="ppt-gate-head">
+            <span className="ppt-gate-step">门禁 2</span>
+            <strong>
+              {hasUnsavedPreview
+                ? '正在预览新风格（未锁定）'
+                : deck.styleLocked
+                ? 'style.json 已锁定'
+                : '请选择并锁定风格'}
+            </strong>
           </div>
-          <div>
-            <strong>{activeStyle?.name || '请选择风格方案'}</strong>
-            <p>
-              字体：{activeStyle?.fonts?.title || env.recommendedFont} · 母题：{activeStyle?.motif || '纯色几何母题'}
-            </p>
+          <p className="ppt-gate-style-name">{activeStyle?.name || '未选定风格'}</p>
+          <div className="ppt-swatch-bar">
+            {activeStyle && (['bg', 'surface', 'primary', 'secondary', 'accent'] as const).map((k) => (
+              <span key={k} className="ppt-swatch-chip" style={{ backgroundColor: `#${activeStyle.colors[k]}` }} title={`${k}: #${activeStyle.colors[k]}`} />
+            ))}
+            <span className="ppt-font-chip">{activeStyle?.fonts?.title || env.recommendedFont}</span>
           </div>
-        </div>
-        <div className="ppt-row-actions">
-          {deck.styleLocked ? (
-            <button type="button" className="ppt-btn ppt-btn-secondary" disabled={saving} onClick={() => void unlockStyle()}>
-              <Unlock size={14} />
-              <span>解锁调整风格</span>
-            </button>
-          ) : (
-            <>
-              <button type="button" className="ppt-btn ppt-btn-ghost" onClick={askAiCandidates}>
-                <Sparkles size={14} />
-                <span>让 AI 推荐 3 套</span>
-              </button>
-              <button type="button" className="ppt-btn ppt-btn-secondary" disabled={saving || !activeStyle} onClick={() => void lockAndOptionallyNotify(false)}>
-                <Lock size={14} />
-                <span>仅锁定</span>
-              </button>
-              <button type="button" className="ppt-btn ppt-btn-primary" disabled={saving || !activeStyle} onClick={() => void lockAndOptionallyNotify(true)}>
-                <Send size={14} />
-                <span>锁定并让 AI 试做</span>
-              </button>
-            </>
-          )}
-        </div>
-      </section>
 
-      {/* AI Candidates (when pushed via ppt_set_style) */}
-      {deck.styleCandidates.length > 0 && (
-        <section className="ppt-section-card">
-          <div className="ppt-section-head">
-            <div>
-              <h3>AI 推荐候选方案（{deck.styleCandidates.length} 套）</h3>
-              <p>点击任意候选即时在下方 4 张代表页中预览效果</p>
-            </div>
-          </div>
-          <div className="ppt-candidate-grid">
-            {deck.styleCandidates.map((cand) => {
-              const selected = activeStyle?.name === cand.style.name && activeStyle?.colors.primary === cand.style.colors.primary;
-              return (
-                <button
-                  key={cand.id}
-                  type="button"
-                  className={`ppt-candidate-card ${selected ? 'is-selected' : ''}`}
-                  disabled={deck.styleLocked}
-                  onClick={() => setDraftStyle(cand.style)}
-                >
-                  <div className="ppt-candidate-head">
-                    <span>{cand.label}</span>
-                    {selected && <Check size={14} />}
-                  </div>
-                  {cand.tagline && <p className="ppt-candidate-tagline">{cand.tagline}</p>}
-                  <div className="ppt-swatch-row">
-                    {(['bg', 'surface', 'primary', 'secondary', 'accent'] as const).map((k) => (
-                      <span
-                        key={k}
-                        className="ppt-swatch-dot"
-                        title={`${k}: #${cand.style.colors[k]}`}
-                        style={{ backgroundColor: `#${cand.style.colors[k]}` }}
-                      />
-                    ))}
-                  </div>
+          <div className="ppt-gate-actions">
+            {(!deck.styleLocked || hasUnsavedPreview) ? (
+              <>
+                <button type="button" className="ppt-btn ppt-btn-primary ppt-btn-block" disabled={saving || !activeStyle} onClick={() => void applyAndLock(true)}>
+                  <Send size={14} />
+                  <span>{hasUnsavedPreview ? '切换锁定并通知 AI' : '锁定 style.json · 让 AI 试做'}</span>
                 </button>
-              );
-            })}
+                <div className="ppt-two-btn-row">
+                  <button type="button" className="ppt-btn ppt-btn-secondary" disabled={saving || !activeStyle} onClick={() => void applyAndLock(false)}>
+                    <Lock size={13} />
+                    <span>仅锁定</span>
+                  </button>
+                  <button type="button" className="ppt-btn ppt-btn-ghost" onClick={askAiCandidates}>
+                    <Sparkles size={13} />
+                    <span>AI 推荐 3 套</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="ppt-two-btn-row">
+                <button type="button" className="ppt-btn ppt-btn-secondary" disabled={saving} onClick={() => void unlockStyle()}>
+                  <Unlock size={13} />
+                  <span>解锁</span>
+                </button>
+                <button type="button" className="ppt-btn ppt-btn-ghost" onClick={askAiCandidates}>
+                  <Sparkles size={13} />
+                  <span>换 3 套候选</span>
+                </button>
+              </div>
+            )}
           </div>
-        </section>
-      )}
-
-      {/* Official 7 Style Families x 3 Palettes */}
-      <section className="ppt-section-card">
-        <div className="ppt-section-head">
-          <div>
-            <h3>官方风格目录（7 大气质 × 3 套合规纯色）</h3>
-            <p>全部遵守无渐变、无毛玻璃、PowerPoint 精准复现规范</p>
-          </div>
-          <button
-            type="button"
-            className="ppt-btn ppt-btn-ghost"
-            onClick={() => setShowCustom((v) => !v)}
-          >
-            <Palette size={14} />
-            <span>{showCustom ? '收起色值微调' : '自定义色值/规则'}</span>
-          </button>
         </div>
 
-        <div className="ppt-family-pills">
-          {styleFamilies.map((fam) => (
-            <button
-              key={fam.id}
-              type="button"
-              className={`ppt-family-pill ${fam.id === selectedFamilyId ? 'is-active' : ''}`}
-              onClick={() => {
-                setSelectedFamilyId(fam.id);
-                if (!deck.styleLocked) pickPreset(fam, 0);
-              }}
-            >
-              <strong>{fam.name}</strong>
-              <span>{fam.tagline}</span>
-            </button>
-          ))}
-        </div>
-
-        {currentFamily && (
-          <div className="ppt-palette-strip">
-            <div className="ppt-palette-meta">适用：{currentFamily.audience}</div>
-            <div className="ppt-palette-options">
-              {currentFamily.palettes.map((pal, idx) => {
-                const isSelected = activeStyle?.colors.primary === pal.colors.primary && activeStyle?.colors.accent === pal.colors.accent && activeStyle?.colors.bg === pal.colors.bg;
+        {/* AI Proposed Candidates */}
+        {deck.styleCandidates.length > 0 && (
+          <div className="ppt-panel-card">
+            <div className="ppt-card-title-row">
+              <h4>AI 推荐方案（{deck.styleCandidates.length}）</h4>
+              <span className="ppt-muted-mini">点击即实时预览</span>
+            </div>
+            <div className="ppt-cand-stack">
+              {deck.styleCandidates.map((cand) => {
+                const selected = stylesEqual(activeStyle, cand.style);
                 return (
                   <button
-                    key={pal.id}
+                    key={cand.id}
                     type="button"
-                    disabled={deck.styleLocked}
-                    className={`ppt-palette-btn ${isSelected ? 'is-selected' : ''}`}
-                    onClick={() => pickPreset(currentFamily, idx)}
+                    className={`ppt-cand-row ${selected ? 'is-selected' : ''}`}
+                    onClick={() => setPreviewStyle(cand.style)}
                   >
+                    <div className="ppt-cand-row-top">
+                      <strong>{cand.label}</strong>
+                      {selected && <Check size={13} />}
+                    </div>
+                    {cand.tagline && <span>{cand.tagline}</span>}
                     <div className="ppt-swatch-row">
                       {(['bg', 'surface', 'primary', 'secondary', 'accent'] as const).map((k) => (
-                        <span key={k} className="ppt-swatch-dot" style={{ backgroundColor: `#${pal.colors[k]}` }} />
+                        <span key={k} className="ppt-swatch-dot" style={{ backgroundColor: `#${cand.style.colors[k]}` }} />
                       ))}
                     </div>
-                    <span>{pal.label}</span>
                   </button>
                 );
               })}
@@ -361,76 +298,132 @@ export function StyleView({
           </div>
         )}
 
-        {showCustom && activeStyle && (
-          <div className="ppt-custom-style-box">
-            <div className="ppt-color-grid">
-              {COLOR_KEYS.map(({ key, label }) => {
-                const hexVal = String(activeStyle.colors[key] || 'FFFFFF');
+        {/* Official 7 Style Families x 3 Palettes (ALWAYS clickable for live preview!) */}
+        <div className="ppt-panel-card">
+          <div className="ppt-card-title-row">
+            <h4>官方 7 大风格目录</h4>
+            <button type="button" className="ppt-mini-text-btn" onClick={() => setShowCustom((v) => !v)}>
+              <Palette size={12} /> {showCustom ? '收起微调' : '色值微调'}
+            </button>
+          </div>
+
+          <div className="ppt-family-grid">
+            {styleFamilies.map((fam) => (
+              <button
+                key={fam.id}
+                type="button"
+                className={`ppt-family-chip ${fam.id === selectedFamilyId ? 'is-active' : ''}`}
+                onClick={() => {
+                  setSelectedFamilyId(fam.id);
+                  setPreviewStyle(buildFromPreset(fam, 0));
+                }}
+              >
+                {fam.name}
+              </button>
+            ))}
+          </div>
+
+          {currentFamily && (
+            <div className="ppt-palette-list">
+              <div className="ppt-muted-mini">{currentFamily.tagline} · {currentFamily.audience}</div>
+              {currentFamily.palettes.map((pal, idx) => {
+                const isSelected = activeStyle?.colors.primary === pal.colors.primary
+                  && activeStyle?.colors.accent === pal.colors.accent
+                  && activeStyle?.colors.bg === pal.colors.bg;
                 return (
-                  <label key={key} className="ppt-color-field">
-                    <span>{label}</span>
-                    <div className="ppt-color-input-wrap">
-                      <input
-                        type="color"
-                        disabled={deck.styleLocked}
-                        value={`#${/^[0-9A-F]{6}$/i.test(hexVal) ? hexVal : 'FFFFFF'}`}
-                        onChange={(e) => updateColor(key, e.target.value)}
-                      />
-                      <input
-                        type="text"
-                        disabled={deck.styleLocked}
-                        value={hexVal}
-                        maxLength={6}
-                        onChange={(e) => updateColor(key, e.target.value)}
-                      />
+                  <button
+                    key={pal.id}
+                    type="button"
+                    className={`ppt-palette-row ${isSelected ? 'is-selected' : ''}`}
+                    onClick={() => setPreviewStyle(buildFromPreset(currentFamily, idx))}
+                  >
+                    <div className="ppt-swatch-row">
+                      {(['bg', 'surface', 'primary', 'secondary', 'accent'] as const).map((k) => (
+                        <span key={k} className="ppt-swatch-dot" style={{ backgroundColor: `#${pal.colors[k]}` }} />
+                      ))}
                     </div>
-                  </label>
+                    <span>{pal.label}</span>
+                    {isSelected && <Check size={13} />}
+                  </button>
                 );
               })}
             </div>
-            <div className="ppt-rules-row">
-              <label className="ppt-field">
-                <span>主字体（推荐 {env.recommendedFont}）</span>
-                <input
-                  disabled={deck.styleLocked}
-                  value={activeStyle.fonts.title}
-                  onChange={(e) => setDraftStyle({
-                    ...activeStyle,
-                    fonts: { ...activeStyle.fonts, title: e.target.value, body: e.target.value, zh: e.target.value },
-                  })}
-                />
-              </label>
-              <label className="ppt-field">
-                <span>标题对齐</span>
-                <select
-                  disabled={deck.styleLocked}
-                  value={activeStyle.rules.titleAlign}
-                  onChange={(e) => setDraftStyle({
-                    ...activeStyle,
-                    rules: { ...activeStyle.rules, titleAlign: e.target.value as 'left' | 'center' },
-                  })}
-                >
-                  <option value="left">左对齐（推荐）</option>
-                  <option value="center">居中对齐</option>
-                </select>
-              </label>
-            </div>
-          </div>
-        )}
-      </section>
+          )}
 
-      {/* 4-Representative-Slide Live Preview Grid */}
-      {activeStyle && (
-        <section className="ppt-section-card">
-          <div className="ppt-section-head">
-            <div>
-              <h3>4 张代表页实时样例（封面 · 要点 · 数据 · 对比）</h3>
-              <p>使用当前文稿真实主题实时同构渲染，与最终 `.pptx` 版式严格一致</p>
+          {showCustom && activeStyle && (
+            <div className="ppt-custom-box">
+              <div className="ppt-color-grid-compact">
+                {COLOR_KEYS.map(({ key, label }) => {
+                  const hexVal = String(activeStyle.colors[key] || 'FFFFFF');
+                  return (
+                    <label key={key} className="ppt-color-mini">
+                      <span>{label}</span>
+                      <div>
+                        <input
+                          type="color"
+                          value={`#${/^[0-9A-F]{6}$/i.test(hexVal) ? hexVal : 'FFFFFF'}`}
+                          onChange={(e) => updateColor(key, e.target.value)}
+                        />
+                        <input
+                          type="text"
+                          value={hexVal}
+                          maxLength={6}
+                          onChange={(e) => updateColor(key, e.target.value)}
+                        />
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+              <div className="ppt-two-col-fields">
+                <label className="ppt-field">
+                  <span>字体</span>
+                  <input
+                    value={activeStyle.fonts.title}
+                    onChange={(e) => setPreviewStyle({
+                      ...activeStyle,
+                      fonts: { ...activeStyle.fonts, title: e.target.value, body: e.target.value, zh: e.target.value },
+                    })}
+                  />
+                </label>
+                <label className="ppt-field">
+                  <span>标题对齐</span>
+                  <select
+                    value={activeStyle.rules.titleAlign}
+                    onChange={(e) => setPreviewStyle({
+                      ...activeStyle,
+                      rules: { ...activeStyle.rules, titleAlign: e.target.value as 'left' | 'center' },
+                    })}
+                  >
+                    <option value="left">左对齐</option>
+                    <option value="center">居中</option>
+                  </select>
+                </label>
+              </div>
             </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Right Main 2x2 Live Sample Gallery (always visible side-by-side!) */}
+      <main className="ppt-main-col ppt-style-gallery-col">
+        <div className="ppt-col-header">
+          <div>
+            <h3>实时样例对比（封面 · 要点 · 数据 · 对比）</h3>
+            <p>左侧任意点击风格或色板，右侧 4 张真实主题页毫秒级联动预览</p>
           </div>
-          <div className="ppt-sample-grid">
+          {hasUnsavedPreview && (
+            <button type="button" className="ppt-btn ppt-btn-primary ppt-btn-sm" disabled={saving} onClick={() => void applyAndLock(false)}>
+              <Lock size={13} />
+              <span>锁定当前预览方案</span>
+            </button>
+          )}
+        </div>
+
+        {activeStyle && (
+          <div className="ppt-sample-grid-2x2">
             {sampleSlides.map((slide, idx) => (
-              <div key={slide.id} className="ppt-sample-item">
+              <div key={`${slide.id}-${activeStyle.colors.primary}-${activeStyle.colors.accent}-${activeStyle.colors.bg}`} className="ppt-sample-tile">
                 <SlideCanvas
                   slide={slide}
                   style={activeStyle}
@@ -438,14 +431,15 @@ export function StyleView({
                   totalPages={sampleSlides.length}
                   deckId={deck.id}
                 />
-                <div className="ppt-sample-caption">
-                  <span>{['封面 cover', '要点 points', '数据 stats/chart', '对比/引言'][idx]}</span>
+                <div className="ppt-sample-foot">
+                  <span>{['01 封面 · cover', '02 要点 · points', '03 数据 · stats', '04 对比 · compare'][idx]}</span>
+                  <span>#{activeStyle.colors.primary}</span>
                 </div>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+      </main>
     </div>
   );
 }

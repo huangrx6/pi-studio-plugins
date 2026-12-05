@@ -1,4 +1,12 @@
-import { checkEnvironment, readDeckFileBase64, runBuildAndQa } from './builder.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  checkEnvironment,
+  rasterizeSvgToPng,
+  readDeckFileBase64,
+  runBuildAndQa,
+  sanitizeSvgMarkup,
+} from './builder.mjs';
 import { ICON_CATALOG, PROTOTYPE_LIST, PROTOTYPE_META, STYLE_FAMILIES } from './presets.mjs';
 import { createPptSectionProjector } from './section-projector.mjs';
 import { openPptStore } from './store.mjs';
@@ -7,7 +15,7 @@ const STAGE_LABELS = {
   clarify: '需求澄清',
   outline: '大纲待确认',
   style: '风格待锁定',
-  trial: '原型试做',
+  trial: '试做待确认',
   full: '全量制作',
   ready: '已就绪交付',
 };
@@ -41,6 +49,8 @@ function summarizeSlide(slide, index) {
     id: slide.id,
     prototype: slide.prototype,
     title: String(title).slice(0, 80),
+    hasImage: Boolean(slots.image),
+    hasImagePrompt: Boolean(slots.imagePrompt),
   };
 }
 
@@ -54,14 +64,14 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
   return [
     {
       name: 'ppt_get_state',
-      description: '读取当前对话关联的演示文稿完整状态（阶段、简报、大纲、风格候选/已锁 style.json、幻灯片列表、质检报告）、全部历史文稿清单以及本机运行环境（推荐中文字体、Python 依赖与 LibreOffice 可用性）。常规对话与临时对话均可调用。',
+      description: '读取当前对话关联的演示文稿完整状态（阶段、三道门禁 pendingGate/outlineConfirmed/styleLocked/trialConfirmed、简报、大纲、风格候选与 style.json、幻灯片列表、质检报告）以及本机环境探测结果。',
       replay: 'safe',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           deckRef: deckRefSchema,
-          includeSlidesDetail: { type: 'boolean', default: false, description: '是否返回每页完整 slots JSON（修订内容时设为 true）。' },
+          includeSlidesDetail: { type: 'boolean', default: false },
         },
       },
       async execute(args = {}, api) {
@@ -91,11 +101,13 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
               title: activeDeck.title,
               author: activeDeck.author,
               stage: activeDeck.stage,
+              pendingGate: activeDeck.pendingGate,
+              outlineConfirmed: activeDeck.outlineConfirmed,
+              styleLocked: activeDeck.styleLocked,
+              trialConfirmed: activeDeck.trialConfirmed,
               revision: activeDeck.revision,
               brief: activeDeck.brief,
               outline: activeDeck.outline,
-              outlineConfirmed: activeDeck.outlineConfirmed,
-              styleLocked: activeDeck.styleLocked,
               style: activeDeck.style,
               styleCandidates: activeDeck.styleCandidates.map((c) => ({ id: c.id, label: c.label, tagline: c.tagline })),
               slides: args.includeSlidesDetail
@@ -122,15 +134,15 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
 
     {
       name: 'ppt_create_or_attach',
-      description: '新建演示文稿并自动关联到当前对话/临时对话，或挂载已有文稿（传入 deckRef，传 null 表示卸载），并自动打开右侧「PPT 工坊」工作台面板。',
+      description: '新建演示文稿并自动关联到当前对话/临时对话，或挂载已有文稿（deckRef，传 null 卸载），同时打开右侧「PPT 工坊」工作台面板。',
       executionMode: 'sequential',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           action: { type: 'string', enum: ['create', 'attach', 'detach'], default: 'create' },
-          deckRef: { type: ['string', 'null'], maxLength: 120, description: 'action=attach 时填写文稿编号（如 PPT-001）或 ID。' },
-          title: { type: 'string', maxLength: 120, description: 'action=create 时的演示文稿标题。' },
+          deckRef: { type: ['string', 'null'], maxLength: 120 },
+          title: { type: 'string', maxLength: 120 },
           author: { type: 'string', maxLength: 80 },
           brief: {
             type: 'object',
@@ -188,7 +200,7 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
 
     {
       name: 'ppt_set_outline',
-      description: '写入或更新需求简报与逐页大纲（每页一个核心信息、唯一版式原型与数据来源说明），并自动在右侧面板「大纲」视图呈现供用户确认。',
+      description: '写入或更新需求简报与逐页大纲。写入后将自动挂起【大纲确认门禁】：模型必须停止调用后续工具，向用户汇报大纲并等待用户在右侧「大纲」页签点「确认大纲」或在对话回复确认。',
       executionMode: 'sequential',
       parameters: {
         type: 'object',
@@ -197,7 +209,6 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           deckRef: deckRefSchema,
           title: { type: 'string', maxLength: 120 },
           author: { type: 'string', maxLength: 80 },
-          confirmed: { type: 'boolean', description: '快路径或用户已确认大纲时传 true。' },
           brief: {
             type: 'object',
             properties: {
@@ -239,7 +250,7 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           });
           targetRef = created.id;
         }
-        const deck = store.setOutline(targetRef, args, convId);
+        const deck = store.setOutline(targetRef, { ...args, byAgent: true }, convId);
         setHint({ deckId: deck.id, tab: 'outline', ts: Date.now() });
         safeReveal(revealPanel, convId);
         notifyAll();
@@ -250,25 +261,29 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           stage: deck.stage,
           outlineCount: deck.outline.length,
           outlineConfirmed: deck.outlineConfirmed,
+          gate: {
+            status: 'AWAITING_OUTLINE_APPROVAL',
+            actionRequired: 'STOP_AND_WAIT_FOR_USER',
+            message: '大纲已同步至右侧「大纲」页签，现已进入人工确认门禁。请停止继续调用 ppt_set_style / ppt_upsert_slides，向用户展示大纲并请其在界面点击「确认大纲」或直接回复确认。',
+          },
         });
       },
     },
 
     {
       name: 'ppt_set_style',
-      description: '提交最多 3 套风格或配色候选方案到「风格」视图供用户对比点选（4 张代表页实时渲染），或在风格已确定/快路径时直接锁定唯一真源 style.json。色值须为 6 位 hex 不带 #。',
+      description: '大纲确认后，推送 2–3 套风格或配色候选方案到右侧「风格」页签供用户实时对比。此工具不会替用户锁定 style.json，推送后必须停止等待用户点选锁定或在对话回复选定方案。',
       executionMode: 'sequential',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           deckRef: deckRefSchema,
-          lock: { type: 'boolean', default: false, description: '是否立即锁定 style.json（快路径或用户确认选定后传 true）。' },
-          unlock: { type: 'boolean', default: false, description: '用户明确同意修改已锁风格时传 true。' },
           candidates: {
             type: 'array',
+            minItems: 1,
             maxItems: 3,
-            description: '最多 3 套风格/配色候选方案，用于插件内实时对比预览。',
+            description: '最多 3 套风格或配色候选方案（色值 6 位 hex 不带 #，无渐变）。',
             items: {
               type: 'object',
               required: ['label', 'style'],
@@ -282,14 +297,14 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           },
           style: {
             type: 'object',
-            description: '当前选中的 style.json 规格（含 name/colors/fonts/motif/rules）。',
+            description: '可选单套建议方案（仍需用户锁定）。',
           },
         },
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
         const env = await checkEnvironment();
-        const deck = store.setStyle(args.deckRef, { ...args, recommendedFont: env.recommendedFont }, convId);
+        const deck = store.setStyle(args.deckRef, { ...args, byAgent: true, recommendedFont: env.recommendedFont }, convId);
         setHint({ deckId: deck.id, tab: 'style', ts: Date.now() });
         safeReveal(revealPanel, convId);
         notifyAll();
@@ -298,16 +313,62 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           code: deck.code,
           stage: deck.stage,
           styleLocked: deck.styleLocked,
-          styleName: deck.style?.name || '',
           candidateCount: deck.styleCandidates.length,
           font: deck.style?.fonts?.title,
+          gate: {
+            status: 'AWAITING_STYLE_LOCK',
+            actionRequired: 'STOP_AND_WAIT_FOR_USER',
+            message: '候选风格已同步至右侧「风格」页签（4 张代表页可实时切换预览）。请停止继续生成幻灯片，等待用户点击「锁定 style.json」或在对话中明确选定方案。',
+          },
+        });
+      },
+    },
+
+    {
+      name: 'ppt_confirm_gate',
+      description: '【仅限用户明确回复确认后调用】当用户在对话中直接文字回复同意大纲、选定某套风格（或明确说“你定”）或认可试做结果时，引用用户原话解锁对应门禁（outline / style / trial）。严禁在同一轮未经用户回复的情况下擅自调用！',
+      executionMode: 'sequential',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['gate', 'userQuote'],
+        properties: {
+          deckRef: deckRefSchema,
+          gate: { type: 'string', enum: ['outline', 'style', 'trial'] },
+          userQuote: { type: 'string', minLength: 2, maxLength: 200, description: '用户在最新一轮对话中明确确认或授权的原话摘录。' },
+          candidateId: { type: 'string', maxLength: 80, description: 'gate=style 时用户选定的候选 ID 或标签。' },
+          style: { type: 'object', description: 'gate=style 且用户自定义风格参数时传入。' },
+        },
+      },
+      async execute(args = {}, api) {
+        const convId = resolveConversationId(api);
+        const env = await checkEnvironment();
+        const deck = store.confirmGate(args.deckRef, {
+          gate: args.gate,
+          approved: true,
+          candidateId: args.candidateId,
+          style: args.style,
+          recommendedFont: env.recommendedFont,
+        }, convId);
+        const nextTab = args.gate === 'outline' ? 'style' : 'slides';
+        setHint({ deckId: deck.id, tab: nextTab, ts: Date.now() });
+        notifyAll();
+        return jsonResult({
+          ok: true,
+          code: deck.code,
+          gateUnlocked: args.gate,
+          stage: deck.stage,
+          pendingGate: deck.pendingGate,
+          outlineConfirmed: deck.outlineConfirmed,
+          styleLocked: deck.styleLocked,
+          trialConfirmed: deck.trialConfirmed,
         });
       },
     },
 
     {
       name: 'ppt_upsert_slides',
-      description: '按 12 个标准原型（cover/section/statement/points/split/stats/chart/compare/process/table/quote/closing）写入、追加、局部修改、重排或删除幻灯片。严格校验槽位上限（如 points≤4、table≤8 行），严禁手改坐标。',
+      description: '按 12 个标准原型写入、局部更新、重排或删除幻灯片。受三道物理门禁保护：大纲未确认/风格未锁定时自动拒绝；大纲超过 6 页且试做未确认时最多写 6 页核心代表页，试做后须停下来等用户拍板再写全量。',
       executionMode: 'sequential',
       parameters: {
         type: 'object',
@@ -316,8 +377,8 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
           deckRef: deckRefSchema,
           mode: { type: 'string', enum: ['replace', 'append', 'patch', 'delete', 'reorder'], default: 'replace' },
           stageHint: { type: 'string', enum: ['trial', 'full'] },
-          slideIndex: { type: 'integer', minimum: 1, description: 'mode=patch 或 delete 时的 1-based 页码。' },
-          order: { type: 'array', items: { type: 'string' }, description: 'mode=reorder 时的完整页面 ID 列表。' },
+          slideIndex: { type: 'integer', minimum: 1 },
+          order: { type: 'array', items: { type: 'string' } },
           slides: {
             type: 'array',
             maxItems: 50,
@@ -337,33 +398,135 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
       },
       async execute(args = {}, api) {
         const convId = resolveConversationId(api);
-        const deck = store.upsertSlides(args.deckRef, args, convId);
+        const deck = store.upsertSlides(args.deckRef, { ...args, byAgent: true }, convId);
         const focusSlide = args.slideIndex || args.slides?.[0]?.slideIndex || 1;
         setHint({ deckId: deck.id, tab: 'slides', slideIndex: Math.min(focusSlide, Math.max(1, deck.slides.length)), ts: Date.now() });
         safeReveal(revealPanel, convId);
         notifyAll();
+        const awaitingTrial = deck.pendingGate === 'trial';
         return jsonResult({
           ok: true,
           code: deck.code,
           revision: deck.revision,
           stage: deck.stage,
+          pendingGate: deck.pendingGate,
           slideCount: deck.slides.length,
           slides: deck.slides.map((s, idx) => summarizeSlide(s, idx)),
+          ...(awaitingTrial ? {
+            gate: {
+              status: 'AWAITING_TRIAL_APPROVAL',
+              actionRequired: 'BUILD_QA_THEN_STOP_AND_WAIT_FOR_USER',
+              message: `已完成 ${deck.slides.length} 页试做（大纲共 ${deck.outline.length} 页）。请先跑 ppt_build_and_qa 验证试做页，然后停下来等待用户在「幻灯片」页签点击「试做满意，解锁全量」或回复确认后再补全剩余页面。`,
+            },
+          } : {}),
+        });
+      },
+    },
+
+    {
+      name: 'ppt_create_visual',
+      description: '为指定幻灯片（如 cover / split）配置高质量配图，彻底消除“图示区域”空框。支持 3 种模式：(1) svg（首选，无生图模型时用已锁 style.json 色板绘制简洁语义 SVG 架构/概念/信息图，插件自动转为高清 PNG 嵌入 PPT）；(2) localPath（直接导入工作区已有真实截图或图片）；(3) imagePrompt（需要摄影/3D 艺术图时写入中英生图提示词卡片，用户在界面一键复制生图并上传替换）。',
+      executionMode: 'sequential',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['slideIndex', 'mode'],
+        properties: {
+          deckRef: deckRefSchema,
+          slideIndex: { type: 'integer', minimum: 1, description: '目标页码（1-based）。' },
+          mode: { type: 'string', enum: ['svg', 'localPath', 'imagePrompt'] },
+          name: { type: 'string', maxLength: 60, description: '素材文件名（不含扩展名）。' },
+          svg: { type: 'string', maxLength: 80000, description: 'mode=svg 时的完整 <svg> 源码（建议 viewBox="0 0 960 640"，使用锁定配色与 PingFang SC 字体）。' },
+          localPath: { type: 'string', maxLength: 500, description: 'mode=localPath 时的本机绝对图片路径。' },
+          imagePrompt: { type: 'string', maxLength: 1200, description: 'mode=imagePrompt 时的中英双语生图提示词（含风格、构图、主色与比例）。' },
+          visualNote: { type: 'string', maxLength: 120, description: '图片标题或简要图注。' },
+        },
+      },
+      async execute(args = {}, api) {
+        const convId = resolveConversationId(api);
+        const deck = store.resolveDeck(args.deckRef, convId);
+        if (!deck) throw new Error('当前会话尚未关联演示文稿');
+        if (args.slideIndex < 1 || args.slideIndex > deck.slides.length) {
+          throw new Error(`页码 ${args.slideIndex} 超出范围（当前共 ${deck.slides.length} 页）`);
+        }
+
+        const dir = store.deckDir(deck.id);
+        const baseName = args.name || `slide-${args.slideIndex}-visual`;
+        let patchSlots = {};
+        let rasterInfo = null;
+
+        if (args.mode === 'svg') {
+          const cleanSvg = sanitizeSvgMarkup(args.svg);
+          const savedSvg = store.saveRawAsset(deck.id, {
+            filename: `${baseName}.svg`,
+            buffer: Buffer.from(cleanSvg, 'utf8'),
+          });
+          const pngRel = savedSvg.relPath.replace(/\.svg$/i, '.png');
+          const pngFull = path.join(dir, pngRel);
+          rasterInfo = await rasterizeSvgToPng(savedSvg.fullPath, pngFull, 1600);
+          patchSlots = {
+            image: rasterInfo.ok ? pngRel : savedSvg.relPath,
+            imageSvg: savedSvg.relPath,
+            ...(args.visualNote ? { visualNote: args.visualNote } : {}),
+            ...(args.imagePrompt ? { imagePrompt: args.imagePrompt } : {}),
+          };
+        } else if (args.mode === 'localPath') {
+          if (!args.localPath || !fs.existsSync(args.localPath)) {
+            throw new Error(`本地图片不存在：${args.localPath}`);
+          }
+          const buf = fs.readFileSync(args.localPath);
+          const saved = store.saveRawAsset(deck.id, {
+            filename: path.basename(args.localPath),
+            buffer: buf,
+          });
+          patchSlots = {
+            image: saved.relPath,
+            ...(args.visualNote ? { visualNote: args.visualNote } : {}),
+          };
+        } else if (args.mode === 'imagePrompt') {
+          if (!args.imagePrompt?.trim()) {
+            throw new Error('imagePrompt 模式必须提供生图提示词');
+          }
+          patchSlots = {
+            imagePrompt: args.imagePrompt.trim(),
+            visualNote: args.visualNote || '已生成 AI 生图提示词，可在界面一键复制并上传成图',
+          };
+        }
+
+        const updated = store.upsertSlides(deck.id, {
+          mode: 'patch',
+          slideIndex: args.slideIndex,
+          slides: [{ slideIndex: args.slideIndex, slots: patchSlots }],
+          byAgent: false,
+        }, convId);
+        setHint({ deckId: updated.id, tab: 'slides', slideIndex: args.slideIndex, ts: Date.now() });
+        safeReveal(revealPanel, convId);
+        notifyAll();
+
+        return jsonResult({
+          ok: true,
+          code: updated.code,
+          slideIndex: args.slideIndex,
+          mode: args.mode,
+          image: patchSlots.image || null,
+          rasterized: rasterInfo?.ok ?? false,
+          rasterMethod: rasterInfo?.method ?? null,
+          imagePrompt: patchSlots.imagePrompt || null,
         });
       },
     },
 
     {
       name: 'ppt_build_and_qa',
-      description: '在插件私有目录构建 .pptx 并运行三层质检：10.1 测量层（measure_pptx.py）、10.5 结构与文案校验（validate.py + slide_text.py），以及本机具备 LibreOffice+Poppler 时的 10.2 整页 PNG 与 2× 四象限图渲染。返回精确报错与渲染图路径。',
+      description: '在插件私有目录构建 .pptx 并运行三层质检（10.1 测量层、10.5 文案与 OOXML 校验、10.2 LibreOffice PNG 与 2× 四象限图）。返回诊断与图片路径。',
       executionMode: 'sequential',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           deckRef: deckRefSchema,
-          renderVisual: { type: 'boolean', default: true, description: '若本机支持 LibreOffice，是否同时渲染 PDF、整页 PNG 与四象限图。' },
-          markReady: { type: 'boolean', default: false, description: '当用户已确认全量结果且质检通过时可标记为 ready。' },
+          renderVisual: { type: 'boolean', default: true },
+          markReady: { type: 'boolean', default: false },
         },
       },
       async execute(args = {}, api) {
@@ -381,12 +544,13 @@ function buildAgentTools(store, { revealPanel, notifyAll, setHint, getBuilding, 
             renderVisual: args.renderVisual !== false,
           });
           const updated = store.saveBuildAndQa(deck.id, { qa, buildMeta, markReady: Boolean(args.markReady) });
-          setHint({ deckId: updated.id, tab: 'qa', ts: Date.now() });
+          setHint({ deckId: updated.id, tab: updated.pendingGate === 'trial' ? 'slides' : 'qa', ts: Date.now() });
           notifyAll();
           return jsonResult({
             ok: true,
             code: updated.code,
             stage: updated.stage,
+            pendingGate: updated.pendingGate,
             pptxPath: buildMeta.pptxAbsPath,
             pptxBytes: buildMeta.pptxBytes,
             pdfPath: buildMeta.pdfAbsPath,
@@ -486,6 +650,8 @@ export function activate(context) {
     const errCount = deck.qa?.measure?.errorCount;
     const tone = buildingDecks.has(deck.id)
       ? 'info'
+      : deck.pendingGate
+      ? 'warning'
       : errCount > 0
       ? 'error'
       : deck.qa?.passed
@@ -594,18 +760,30 @@ export function activate(context) {
               return res;
             }
             case 'setOutline': {
-              const updated = store.setOutline(params.deckId, params, convId);
+              const updated = store.setOutline(params.deckId, { ...params, byAgent: false }, convId);
+              notifyAll();
+              return updated;
+            }
+            case 'confirmGate': {
+              const env = await checkEnvironment();
+              const updated = store.confirmGate(params.deckId, {
+                gate: params.gate,
+                approved: params.approved !== false,
+                candidateId: params.candidateId,
+                style: params.style,
+                recommendedFont: env.recommendedFont,
+              }, convId);
               notifyAll();
               return updated;
             }
             case 'setStyle': {
               const env = await checkEnvironment();
-              const updated = store.setStyle(params.deckId, { ...params, recommendedFont: env.recommendedFont }, convId);
+              const updated = store.setStyle(params.deckId, { ...params, byAgent: false, recommendedFont: env.recommendedFont }, convId);
               notifyAll();
               return updated;
             }
             case 'upsertSlides': {
-              const updated = store.upsertSlides(params.deckId, params, convId);
+              const updated = store.upsertSlides(params.deckId, { ...params, byAgent: false }, convId);
               notifyAll();
               return updated;
             }

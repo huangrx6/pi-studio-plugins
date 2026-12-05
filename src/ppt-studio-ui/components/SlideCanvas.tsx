@@ -461,7 +461,7 @@ export function SlideCanvas({
 
   const grid = useMemo(() => new GridCalc(style), [style]);
   const slots = slide.slots || {};
-  const imageSrc = useDeckImage(deckId, slots.image);
+  const imageSrc = useDeckImage(deckId, slots.imageSvg || slots.image);
 
   const C = useMemo(() => {
     const bg = hexCss(style.colors?.bg, 'FFFFFF');
@@ -628,14 +628,15 @@ export function SlideCanvas({
     switch (slide.prototype) {
       case 'cover': {
         const hasImg = Boolean(imageSrc);
-        const textCol = hasImg ? grid.span(1, 7) : grid.span(1, 9);
-        const motifCol = grid.span(10, 3);
+        const textCol = grid.span(1, 7);
+        const panelCol = grid.span(9, 4);
         const imgCol = grid.span(8, 5);
+        const panel = { x: panelCol.x, y: 1.15, w: panelCol.w, h: 5.2 };
         return (
           <>
             {slots.eyebrow && (
               <div style={{
-                position: 'absolute', left: inPx(textCol.x), top: inPx(1.5), width: inPx(textCol.w), height: inPx(0.45),
+                position: 'absolute', left: inPx(textCol.x), top: inPx(1.45), width: inPx(textCol.w), height: inPx(0.45),
                 display: 'flex', alignItems: 'center', fontFamily: F.body, fontSize: ptPx(Math.max(14, R.bodySize)),
                 fontWeight: 700, color: C.accent, letterSpacing: '1.5px',
               }}>
@@ -643,7 +644,7 @@ export function SlideCanvas({
               </div>
             )}
             <div style={{
-              position: 'absolute', left: inPx(textCol.x), top: inPx(2.1), width: inPx(textCol.w), height: inPx(2.1),
+              position: 'absolute', left: inPx(textCol.x), top: inPx(2.05), width: inPx(textCol.w), height: inPx(2.1),
               display: 'flex', alignItems: 'center', fontFamily: F.title, fontSize: ptPx(R.coverTitleSize),
               fontWeight: 700, color: C.primary, lineHeight: 1.18,
             }}>
@@ -651,15 +652,15 @@ export function SlideCanvas({
             </div>
             {slots.subtitle && (
               <div style={{
-                position: 'absolute', left: inPx(textCol.x), top: inPx(4.45), width: inPx(textCol.w), height: inPx(0.9),
-                fontFamily: F.body, fontSize: ptPx(20), color: C.muted, lineHeight: 1.4,
+                position: 'absolute', left: inPx(textCol.x), top: inPx(4.45), width: inPx(textCol.w), height: inPx(0.95),
+                fontFamily: F.body, fontSize: ptPx(19), color: C.muted, lineHeight: 1.4,
               }}>
                 {slots.subtitle}
               </div>
             )}
             {slots.meta && (
               <div style={{
-                position: 'absolute', left: inPx(textCol.x), top: inPx(5.85), width: inPx(textCol.w), height: inPx(0.5),
+                position: 'absolute', left: inPx(textCol.x), top: inPx(5.9), width: inPx(textCol.w), height: inPx(0.5),
                 display: 'flex', alignItems: 'center', fontFamily: F.body, fontSize: ptPx(14), color: C.muted,
               }}>
                 {slots.meta}
@@ -667,24 +668,29 @@ export function SlideCanvas({
             )}
             {hasImg ? (
               <div style={{
-                position: 'absolute', left: inPx(imgCol.x), top: inPx(1.2), width: inPx(imgCol.w), height: inPx(5.1),
+                position: 'absolute', left: inPx(imgCol.x), top: inPx(1.15), width: inPx(imgCol.w), height: inPx(5.2),
                 display: 'grid', placeItems: 'center',
               }}>
-                <img src={imageSrc!} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 8 }} />
+                <img src={imageSrc!} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 10 }} />
               </div>
             ) : (
               <>
                 <div style={{
-                  position: 'absolute', left: inPx(motifCol.x + 0.1), top: inPx(2.0), width: inPx(2.8), height: inPx(2.8),
-                  borderRadius: '50%', backgroundColor: C.surface, border: `2px solid ${C.border}`,
+                  position: 'absolute', left: inPx(panel.x), top: inPx(panel.y), width: inPx(panel.w), height: inPx(panel.h),
+                  backgroundColor: C.surface, border: `1.5px solid ${C.border}`, borderRadius: R.cardRadius,
                 }} />
                 <div style={{
-                  position: 'absolute', left: inPx(motifCol.x + 0.75), top: inPx(2.65), width: inPx(1.5), height: inPx(1.5),
-                  borderRadius: '50%', backgroundColor: C.primary,
+                  position: 'absolute', left: inPx(panel.x + 0.45), top: inPx(panel.y + 0.5), width: inPx(panel.w - 0.9), height: inPx(1.9),
+                  backgroundColor: C.primary, borderRadius: R.cardRadius,
                 }} />
                 <div style={{
-                  position: 'absolute', left: inPx(motifCol.x + 2.2), top: inPx(1.1), width: inPx(0.55), height: inPx(0.55),
-                  borderRadius: '50%', backgroundColor: C.accent,
+                  position: 'absolute', left: inPx(panel.x + 0.45), top: inPx(panel.y + 2.75), width: inPx((panel.w - 1.25) * 0.56), height: inPx(1.9),
+                  backgroundColor: C.secondary, borderRadius: R.cardRadius,
+                }} />
+                <div style={{
+                  position: 'absolute', left: inPx(panel.x + 0.45 + (panel.w - 1.25) * 0.56 + 0.35), top: inPx(panel.y + 2.75),
+                  width: inPx((panel.w - 1.25) * 0.44), height: inPx(1.9),
+                  backgroundColor: C.accent, borderRadius: R.cardRadius,
                 }} />
               </>
             )}
@@ -834,14 +840,14 @@ export function SlideCanvas({
               <>
                 <div style={{
                   position: 'absolute', left: inPx(visBox.x), top: inPx(visBox.y), width: inPx(visBox.w), height: inPx(visBox.h),
-                  backgroundColor: C.surface, border: `1.5px solid ${C.secondary}`, borderRadius: R.cardRadius,
+                  backgroundColor: C.surface, border: `1.5px dashed ${C.secondary}`, borderRadius: R.cardRadius,
                 }} />
-                {slots.icon && renderIconBadge(visBox.x + (visBox.w - 0.9) / 2, visBox.y + 1.1, 0.9, slots.icon, C.primary)}
+                {renderIconBadge(visBox.x + (visBox.w - 0.86) / 2, visBox.y + 1.0, 0.86, slots.icon || 'fa/FaLayerGroup', C.primary)}
                 <div style={{
-                  position: 'absolute', left: inPx(visBox.x + 0.4), top: inPx(visBox.y + 2.3), width: inPx(visBox.w - 0.8), height: inPx(1.6),
-                  textAlign: 'center', fontFamily: F.body, fontSize: ptPx(16), color: C.muted, lineHeight: 1.5,
+                  position: 'absolute', left: inPx(visBox.x + 0.45), top: inPx(visBox.y + 2.2), width: inPx(visBox.w - 0.9), height: inPx(1.9),
+                  textAlign: 'center', fontFamily: F.body, fontSize: ptPx(15), color: C.muted, lineHeight: 1.5,
                 }}>
-                  {slots.visualNote || '图示区域'}
+                  {slots.visualNote || (slots.imagePrompt ? '已生成 AI 生图提示词 · 点下方卡片复制或一键上传配图' : '点击画布展开配图工作区（支持 AI 绘制 SVG 或上传图片）')}
                 </div>
               </>
             )}

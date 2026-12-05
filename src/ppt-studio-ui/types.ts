@@ -1,5 +1,7 @@
 export type DeckStage = 'clarify' | 'outline' | 'style' | 'trial' | 'full' | 'ready';
 
+export type PendingGate = 'outline' | 'style' | 'trial' | null;
+
 export type PrototypeId =
   | 'cover'
   | 'section'
@@ -148,6 +150,8 @@ export interface DeckRecord {
   styleCandidates: StyleCandidate[];
   style: StyleSpec | null;
   styleLocked: boolean;
+  trialConfirmed: boolean;
+  pendingGate: PendingGate;
   slides: SlideEntry[];
   qa: QaReport | null;
   buildMeta: BuildMeta | null;
@@ -165,6 +169,9 @@ export interface DeckSummary {
   stage: DeckStage;
   styleName: string;
   styleLocked: boolean;
+  outlineConfirmed: boolean;
+  trialConfirmed: boolean;
+  pendingGate: PendingGate;
   outlineCount: number;
   slideCount: number;
   measureErrors: number | null;

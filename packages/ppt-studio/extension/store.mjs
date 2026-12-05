@@ -13,7 +13,7 @@ import {
   validateSlideEntry,
 } from './presets.mjs';
 
-const MAX_ASSET_BYTES = 10 * 1024 * 1024;
+const MAX_ASSET_BYTES = 12 * 1024 * 1024;
 
 function writeAtomic(destination, content) {
   fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -57,6 +57,22 @@ function normalizeOutlineItem(item, idx) {
 
 function hydrateDeckRow(row) {
   if (!row) return null;
+  const outline = safeJsonParse(row.outline_json, []);
+  const slides = safeJsonParse(row.slides_json, []);
+  const outlineConfirmed = Boolean(row.outline_confirmed);
+  const styleLocked = Boolean(row.style_locked);
+  const trialConfirmed = Boolean(row.trial_confirmed);
+  const needsTrialGate = outline.length > 6;
+
+  let pendingGate = null;
+  if (outline.length > 0 && !outlineConfirmed) {
+    pendingGate = 'outline';
+  } else if (!styleLocked) {
+    pendingGate = 'style';
+  } else if (needsTrialGate && !trialConfirmed && slides.length > 0) {
+    pendingGate = 'trial';
+  }
+
   return {
     id: row.id,
     code: row.code,
@@ -64,12 +80,14 @@ function hydrateDeckRow(row) {
     author: row.author || '',
     stage: row.stage || 'clarify',
     brief: safeJsonParse(row.brief_json, {}),
-    outline: safeJsonParse(row.outline_json, []),
-    outlineConfirmed: Boolean(row.outline_confirmed),
+    outline,
+    outlineConfirmed,
     styleCandidates: safeJsonParse(row.style_candidates_json, []),
     style: safeJsonParse(row.style_json, null),
-    styleLocked: Boolean(row.style_locked),
-    slides: safeJsonParse(row.slides_json, []),
+    styleLocked,
+    trialConfirmed,
+    pendingGate,
+    slides,
     qa: safeJsonParse(row.qa_json, null),
     buildMeta: safeJsonParse(row.build_meta_json, null),
     revision: Number(row.revision) || 1,
@@ -80,25 +98,25 @@ function hydrateDeckRow(row) {
 }
 
 function summarizeDeckRow(row) {
-  const slides = safeJsonParse(row.slides_json, []);
-  const outline = safeJsonParse(row.outline_json, []);
-  const qa = safeJsonParse(row.qa_json, null);
-  const style = safeJsonParse(row.style_json, null);
+  const deck = hydrateDeckRow(row);
   return {
-    id: row.id,
-    code: row.code,
-    title: row.title,
-    author: row.author || '',
-    stage: row.stage || 'clarify',
-    styleName: style?.name || '',
-    styleLocked: Boolean(row.style_locked),
-    outlineCount: Array.isArray(outline) ? outline.length : 0,
-    slideCount: Array.isArray(slides) ? slides.length : 0,
-    measureErrors: qa?.measure?.errorCount ?? null,
-    qaPassed: qa ? Boolean(qa.passed) : null,
-    revision: Number(row.revision) || 1,
-    archived: Boolean(row.archived),
-    updatedAt: Number(row.updated_at) || 0,
+    id: deck.id,
+    code: deck.code,
+    title: deck.title,
+    author: deck.author,
+    stage: deck.stage,
+    styleName: deck.style?.name || '',
+    styleLocked: deck.styleLocked,
+    outlineConfirmed: deck.outlineConfirmed,
+    trialConfirmed: deck.trialConfirmed,
+    pendingGate: deck.pendingGate,
+    outlineCount: deck.outline.length,
+    slideCount: deck.slides.length,
+    measureErrors: deck.qa?.measure?.errorCount ?? null,
+    qaPassed: deck.qa ? Boolean(deck.qa.passed) : null,
+    revision: deck.revision,
+    archived: deck.archived,
+    updatedAt: deck.updatedAt,
   };
 }
 
@@ -122,6 +140,7 @@ export function openPptStore(dataDirectory) {
       style_candidates_json TEXT NOT NULL DEFAULT '[]',
       style_json TEXT NOT NULL DEFAULT 'null',
       style_locked INTEGER NOT NULL DEFAULT 0,
+      trial_confirmed INTEGER NOT NULL DEFAULT 0,
       slides_json TEXT NOT NULL DEFAULT '[]',
       qa_json TEXT NOT NULL DEFAULT 'null',
       build_meta_json TEXT NOT NULL DEFAULT 'null',
@@ -137,6 +156,12 @@ export function openPptStore(dataDirectory) {
     );
   `);
 
+  // Safe migration for v1.0.0 databases
+  const cols = new Set(db.prepare(`PRAGMA table_info(decks)`).all().map((c) => c.name));
+  if (!cols.has('trial_confirmed')) {
+    db.exec(`ALTER TABLE decks ADD COLUMN trial_confirmed INTEGER NOT NULL DEFAULT 0;`);
+  }
+
   function deckDir(deckId) {
     const clean = sanitizeSlug(deckId);
     if (!clean) throw new Error('无效的文稿 ID');
@@ -146,12 +171,7 @@ export function openPptStore(dataDirectory) {
   }
 
   function nextDeckCode() {
-    const row = db.prepare(`SELECT code FROM decks ORDER BY rowid DESC LIMIT 1`).get();
     let maxNum = 0;
-    if (row?.code) {
-      const m = /^PPT-(\d+)$/.exec(row.code);
-      if (m) maxNum = Number(m[1]) || 0;
-    }
     const all = db.prepare(`SELECT code FROM decks`).all();
     for (const item of all) {
       const m = /^PPT-(\d+)$/.exec(item.code || '');
@@ -249,8 +269,8 @@ export function openPptStore(dataDirectory) {
       db.prepare(`
         INSERT INTO decks (
           id, code, title, author, stage, brief_json, outline_json, outline_confirmed,
-          style_candidates_json, style_json, style_locked, slides_json, revision, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+          style_candidates_json, style_json, style_locked, trial_confirmed, slides_json, revision, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
       `).run(
         id,
         code,
@@ -263,6 +283,7 @@ export function openPptStore(dataDirectory) {
         JSON.stringify(payload.styleCandidates),
         JSON.stringify(payload.style),
         1,
+        1,
         JSON.stringify(payload.slides),
         now,
         now,
@@ -273,8 +294,8 @@ export function openPptStore(dataDirectory) {
       db.prepare(`
         INSERT INTO decks (
           id, code, title, author, stage, brief_json, outline_json, outline_confirmed,
-          style_candidates_json, style_json, style_locked, slides_json, revision, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, 'clarify', ?, '[]', 0, '[]', ?, 0, '[]', 1, ?, ?)
+          style_candidates_json, style_json, style_locked, trial_confirmed, slides_json, revision, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'clarify', ?, '[]', 0, '[]', ?, 0, 0, '[]', 1, ?, ?)
       `).run(
         id,
         code,
@@ -314,19 +335,25 @@ export function openPptStore(dataDirectory) {
     return { deletedId: deck.id, code: deck.code };
   }
 
-  function setOutline(deckRef, { title, author, brief, outline, confirmed }, conversationId) {
+  function setOutline(deckRef, { title, author, brief, outline, confirmed, byAgent = false }, conversationId) {
     const deck = resolveDeck(deckRef, conversationId);
     if (!deck) throw new Error('当前会话尚未关联演示文稿，请先调用 ppt_create_or_attach 创建或挂载文稿');
     const nextBrief = brief ? { ...(deck.brief || {}), ...brief } : deck.brief;
     const nextOutline = Array.isArray(outline)
       ? outline.map((item, idx) => normalizeOutlineItem(item, idx))
       : deck.outline;
-    const nextConfirmed = confirmed !== undefined ? Boolean(confirmed) : deck.outlineConfirmed;
+    // Physical gate: when agent updates outline, reset outlineConfirmed to false so user MUST review & approve
+    const nextConfirmed = byAgent
+      ? false
+      : (confirmed !== undefined ? Boolean(confirmed) : deck.outlineConfirmed);
     const nextTitle = title ? String(title).trim().slice(0, 120) : deck.title;
     const nextAuthor = author !== undefined ? String(author).trim().slice(0, 80) : deck.author;
     let nextStage = deck.stage;
-    if (nextStage === 'clarify' && nextOutline.length > 0) nextStage = 'outline';
-    if (nextConfirmed && nextStage === 'outline') nextStage = deck.styleLocked ? 'trial' : 'style';
+    if (nextOutline.length > 0 && !nextConfirmed) {
+      nextStage = 'outline';
+    } else if (nextConfirmed && (nextStage === 'clarify' || nextStage === 'outline')) {
+      nextStage = deck.styleLocked ? 'trial' : 'style';
+    }
 
     const now = Date.now();
     db.prepare(`
@@ -349,9 +376,59 @@ export function openPptStore(dataDirectory) {
     return updated;
   }
 
-  function setStyle(deckRef, { candidates, style, lock, unlock, recommendedFont = 'PingFang SC' }, conversationId) {
+  function confirmGate(deckRef, { gate, approved = true, candidateId, style, recommendedFont = 'PingFang SC' }, conversationId) {
+    const deck = resolveDeck(deckRef, conversationId);
+    if (!deck) throw new Error('当前会话尚未关联演示文稿');
+    const now = Date.now();
+
+    if (gate === 'outline') {
+      if (approved && deck.outline.length === 0) {
+        throw new Error('当前尚无逐页大纲，无法确认大纲门禁');
+      }
+      const nextStage = approved ? (deck.styleLocked ? 'trial' : 'style') : 'outline';
+      db.prepare(`UPDATE decks SET outline_confirmed = ?, stage = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
+        .run(approved ? 1 : 0, nextStage, now, deck.id);
+    } else if (gate === 'style') {
+      let chosenStyle = deck.style;
+      if (candidateId) {
+        const found = deck.styleCandidates.find((c) => c.id === candidateId || c.label === candidateId);
+        if (!found) throw new Error(`未找到候选风格方案：${candidateId}`);
+        chosenStyle = found.style;
+      } else if (style && typeof style === 'object') {
+        chosenStyle = normalizeStyle(style, recommendedFont);
+      }
+      if (approved && !chosenStyle) {
+        chosenStyle = buildDefaultStyle(recommendedFont);
+      }
+      const nextStage = approved
+        ? (deck.slides.length > 0 ? (deck.trialConfirmed || deck.outline.length <= 6 ? 'full' : 'trial') : 'trial')
+        : 'style';
+      db.prepare(`
+        UPDATE decks
+        SET style_json = ?, style_locked = ?, stage = ?, revision = revision + 1, updated_at = ?
+        WHERE id = ?
+      `).run(JSON.stringify(chosenStyle), approved ? 1 : 0, nextStage, now, deck.id);
+    } else if (gate === 'trial') {
+      const nextStage = approved ? 'full' : 'trial';
+      db.prepare(`UPDATE decks SET trial_confirmed = ?, stage = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
+        .run(approved ? 1 : 0, nextStage, now, deck.id);
+    } else {
+      throw new Error(`未知门禁类型：${gate}（可选 outline / style / trial）`);
+    }
+
+    const updated = getDeck(deck.id);
+    syncDeckFiles(updated);
+    return updated;
+  }
+
+  function setStyle(deckRef, { candidates, style, lock, unlock, byAgent = false, recommendedFont = 'PingFang SC' }, conversationId) {
     const deck = resolveDeck(deckRef, conversationId);
     if (!deck) throw new Error('当前会话尚未关联演示文稿，请先调用 ppt_create_or_attach 创建或挂载文稿');
+
+    // Physical gate: agent cannot push styles before outline is confirmed (when an outline exists)
+    if (byAgent && deck.outline.length > 0 && !deck.outlineConfirmed) {
+      throw new Error('门禁拦截：大纲尚未经用户确认。请先向用户展示大纲，等待用户在「大纲」页签点击「确认大纲」或在对话中明确确认后再推送风格方案。');
+    }
 
     let nextCandidates = deck.styleCandidates;
     if (Array.isArray(candidates)) {
@@ -371,29 +448,41 @@ export function openPptStore(dataDirectory) {
 
     let nextStyle = deck.style;
     let nextLocked = deck.styleLocked;
-    if (unlock) {
-      nextLocked = false;
-    }
-    if (style && typeof style === 'object') {
-      if (deck.styleLocked && !unlock && lock !== true) {
-        throw new Error('style.json 已锁定，修改风格必须说明影响并显式解锁确认');
-      }
-      nextStyle = normalizeStyle(style, recommendedFont);
-    } else if (!nextStyle && nextCandidates.length > 0) {
-      nextStyle = nextCandidates[0].style;
-    }
 
-    if (lock === true) {
-      if (!nextStyle) nextStyle = buildDefaultStyle(recommendedFont);
-      nextLocked = true;
+    if (byAgent) {
+      // Agent pushes candidates and previews first candidate, NEVER locks unilaterally
+      if (lock === true) {
+        throw new Error('门禁拦截：style.json 锁定权属于用户。请通过 candidates 推送 2–3 套候选方案，等待用户在「风格」页签预览对比后点击「锁定 style.json」，或待用户在对话中明确选定后再调用 ppt_confirm_gate(gate="style")。');
+      }
+      if (nextCandidates.length > 0) {
+        nextStyle = nextCandidates[0].style;
+        nextLocked = false;
+      } else if (style && typeof style === 'object') {
+        const normalized = normalizeStyle(style, recommendedFont);
+        nextStyle = normalized;
+        nextCandidates = [{ id: 'cand_1', label: normalized.name, tagline: '推荐方案', style: normalized }];
+        nextLocked = false;
+      }
+    } else {
+      // Human UI action has full privilege to switch, customize, lock, or unlock
+      if (unlock) nextLocked = false;
+      if (style && typeof style === 'object') {
+        nextStyle = normalizeStyle(style, recommendedFont);
+      } else if (!nextStyle && nextCandidates.length > 0) {
+        nextStyle = nextCandidates[0].style;
+      }
+      if (lock === true) {
+        if (!nextStyle) nextStyle = buildDefaultStyle(recommendedFont);
+        nextLocked = true;
+      }
     }
 
     let nextStage = deck.stage;
     if (nextLocked) {
       if (nextStage === 'clarify' || nextStage === 'outline' || nextStage === 'style') {
-        nextStage = deck.slides.length > 0 ? (deck.slides.length >= Math.max(4, deck.outline.length) ? 'full' : 'trial') : 'trial';
+        nextStage = deck.slides.length > 0 ? (deck.trialConfirmed || deck.outline.length <= 6 ? 'full' : 'trial') : 'trial';
       }
-    } else if (nextCandidates.length > 0 && (nextStage === 'clarify' || nextStage === 'outline')) {
+    } else if (nextCandidates.length > 0) {
       nextStage = 'style';
     }
 
@@ -409,7 +498,7 @@ export function openPptStore(dataDirectory) {
       JSON.stringify(nextStyle),
       nextLocked ? 1 : 0,
       nextStage,
-      style ? 1 : 0,
+      style || lock ? 1 : 0,
       now,
       deck.id,
     );
@@ -418,9 +507,19 @@ export function openPptStore(dataDirectory) {
     return updated;
   }
 
-  function upsertSlides(deckRef, { mode = 'replace', slides = [], slideIndex, slide, order, stageHint }, conversationId) {
+  function upsertSlides(deckRef, { mode = 'replace', slides = [], slideIndex, slide, order, stageHint, byAgent = false }, conversationId) {
     const deck = resolveDeck(deckRef, conversationId);
     if (!deck) throw new Error('当前会话尚未关联演示文稿，请先调用 ppt_create_or_attach 创建或挂载文稿');
+
+    // Physical gates for agent calls:
+    if (byAgent) {
+      if (deck.outline.length > 0 && !deck.outlineConfirmed) {
+        throw new Error('门禁拦截：大纲尚未经用户确认，禁止跳过大纲确认直接生成幻灯片。请停止调用并请用户在「大纲」页签点击「确认大纲」或在对话中确认。');
+      }
+      if (!deck.styleLocked) {
+        throw new Error('门禁拦截：风格规格 style.json 尚未经用户锁定，禁止在风格未定时生成正式幻灯片。请先调用 ppt_set_style 推送 2–3 套候选方案，并等待用户在「风格」页签点击「锁定 style.json」。');
+      }
+    }
 
     const current = Array.isArray(deck.slides) ? [...deck.slides] : [];
     let nextSlides = current;
@@ -500,7 +599,13 @@ export function openPptStore(dataDirectory) {
       throw new Error(`不支持的页面操作模式：${mode}`);
     }
 
-    // Strict validation against ppt-authoring limits
+    // Physical Gate 3: Trial-first enforcement when outline > 6 slides
+    if (byAgent && deck.outline.length > 6 && !deck.trialConfirmed && nextSlides.length > 6) {
+      throw new Error(
+        `门禁拦截：当前大纲共 ${deck.outline.length} 页，严禁跳过试做直接生成全量 ${nextSlides.length} 页。请先只试做 4–6 页核心代表页（封面、要点、数据/图表、最难页、结尾），等用户在「幻灯片」页签点击「试做满意，解锁全量」或回复确认后再补全剩余页面。`,
+      );
+    }
+
     const allErrors = [];
     nextSlides.forEach((entry, idx) => {
       allErrors.push(...validateSlideEntry(entry, idx + 1));
@@ -514,7 +619,11 @@ export function openPptStore(dataDirectory) {
       nextStage = stageHint;
     } else if (nextSlides.length > 0) {
       const expected = deck.outline.length;
-      nextStage = expected > 0 && nextSlides.length >= expected ? 'full' : (nextSlides.length >= 4 ? 'trial' : 'trial');
+      if (expected > 6 && !deck.trialConfirmed) {
+        nextStage = 'trial';
+      } else {
+        nextStage = expected > 0 && nextSlides.length >= expected ? 'full' : 'trial';
+      }
     }
 
     const now = Date.now();
@@ -550,16 +659,31 @@ export function openPptStore(dataDirectory) {
   function saveAsset(deckRef, { filename, dataUrl }) {
     const deck = getDeck(deckRef);
     if (!deck) throw new Error(`未找到演示文稿：${deckRef}`);
-    const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
-    if (!match) throw new Error('仅支持 PNG / JPG / WebP / GIF 图片上传');
+    const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+    if (!match) throw new Error('仅支持 PNG / JPG / WebP / GIF / SVG 图片上传');
     const ext = match[1].includes('jpeg') || match[1].includes('jpg') ? '.jpg'
       : match[1].includes('webp') ? '.webp'
-      : match[1].includes('gif') ? '.gif' : '.png';
+      : match[1].includes('gif') ? '.gif'
+      : match[1].includes('svg') ? '.svg' : '.png';
     const buffer = Buffer.from(match[2], 'base64');
     if (buffer.length > MAX_ASSET_BYTES) {
-      throw new Error('图片超过 10 MB 大小上限');
+      throw new Error('图片超过 12 MB 大小上限');
     }
     const baseName = sanitizeSlug(path.basename(filename || 'image', path.extname(filename || ''))) || 'image';
+    const relPath = `assets/${baseName}_${randomUUID().slice(0, 6)}${ext}`;
+    const fullPath = path.join(deckDir(deck.id), relPath);
+    writeAtomic(fullPath, buffer);
+    return { relPath, fullPath, bytes: buffer.length };
+  }
+
+  function saveRawAsset(deckRef, { filename, buffer }) {
+    const deck = getDeck(deckRef);
+    if (!deck) throw new Error(`未找到演示文稿：${deckRef}`);
+    if (!Buffer.isBuffer(buffer) || buffer.length > MAX_ASSET_BYTES) {
+      throw new Error('素材内容无效或超过 12 MB 上限');
+    }
+    const ext = path.extname(filename || '.png').toLowerCase() || '.png';
+    const baseName = sanitizeSlug(path.basename(filename || 'visual', ext)) || 'visual';
     const relPath = `assets/${baseName}_${randomUUID().slice(0, 6)}${ext}`;
     const fullPath = path.join(deckDir(deck.id), relPath);
     writeAtomic(fullPath, buffer);
@@ -577,6 +701,7 @@ export function openPptStore(dataDirectory) {
     const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
       : ext === '.webp' ? 'image/webp'
       : ext === '.gif' ? 'image/gif'
+      : ext === '.svg' ? 'image/svg+xml'
       : 'image/png';
     return `data:${mime};base64,${fs.readFileSync(resolved).toString('base64')}`;
   }
@@ -598,10 +723,12 @@ export function openPptStore(dataDirectory) {
     renameDeck,
     deleteDeck,
     setOutline,
+    confirmGate,
     setStyle,
     upsertSlides,
     saveBuildAndQa,
     saveAsset,
+    saveRawAsset,
     readAssetDataUrl,
     syncDeckFiles,
     styleFamilies: STYLE_FAMILIES,

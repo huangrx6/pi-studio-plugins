@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Eye,
   Grid2x2,
   ImagePlus,
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  PenTool,
   Plus,
   Send,
   SlidersHorizontal,
@@ -62,16 +65,37 @@ export function SlidesView({
   const [aiPrompt, setAiPrompt] = useState('');
   const [draftSlide, setDraftSlide] = useState<SlideEntry | null>(currentSlide);
   const [saving, setSaving] = useState(false);
+  const [stageBoxWidth, setStageBoxWidth] = useState<number>(760);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   const prototypeList = useMemo(() => Object.values(prototypeMeta || {}), [prototypeMeta]);
   const slideNumber = safeIdx + 1;
+
+  // Compute exact 16:9 fit width from BOTH viewport width & height so Y-scrollbar NEVER appears
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const recalc = () => {
+      const padX = 40;
+      const padY = 24;
+      const availW = Math.max(240, el.clientWidth - padX);
+      const availH = Math.max(160, el.clientHeight - padY);
+      const fitW = Math.min(availW, (availH * 16) / 9, 1040);
+      setStageBoxWidth(Math.floor(fitW));
+    };
+    recalc();
+    const ro = new ResizeObserver(recalc);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [railOpen, drawerOpen, deck.pendingGate]);
 
   useEffect(() => {
     setDraftSlide(currentSlide ? structuredClone(currentSlide) : null);
   }, [deck.id, deck.revision, currentSlide?.id]);
 
-  // Keyboard navigation when not typing in inputs
+  // Keyboard navigation
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -155,12 +179,8 @@ export function SlidesView({
   async function switchPrototype(newProto: PrototypeId) {
     if (!draftSlide || newProto === draftSlide.prototype) return;
     const template = structuredClone(prototypeMeta[newProto]?.defaultSlots || {});
-    if (draftSlide.slots?.title && 'title' in template) {
-      template.title = draftSlide.slots.title;
-    }
-    if (draftSlide.slots?.source && 'source' in template) {
-      template.source = draftSlide.slots.source;
-    }
+    if (draftSlide.slots?.title && 'title' in template) template.title = draftSlide.slots.title;
+    if (draftSlide.slots?.source && 'source' in template) template.source = draftSlide.slots.source;
     const next: SlideEntry = { ...draftSlide, prototype: newProto, slots: template };
     setDraftSlide(next);
     await saveSlidePatch(next, true);
@@ -186,11 +206,7 @@ export function SlidesView({
       return;
     }
     try {
-      await invoke('upsertSlides', {
-        deckId: deck.id,
-        mode: 'delete',
-        slideIndex: idx + 1,
-      });
+      await invoke('upsertSlides', { deckId: deck.id, mode: 'delete', slideIndex: idx + 1 });
       onSelectSlide(Math.max(0, Math.min(idx, slides.length - 2)));
     } catch (err) {
       notifyHost(err instanceof Error ? err.message : '删除幻灯片失败', 'error');
@@ -204,11 +220,7 @@ export function SlidesView({
     const [picked] = ids.splice(idx, 1);
     ids.splice(target, 0, picked);
     try {
-      await invoke('upsertSlides', {
-        deckId: deck.id,
-        mode: 'reorder',
-        order: ids,
-      });
+      await invoke('upsertSlides', { deckId: deck.id, mode: 'reorder', order: ids });
       onSelectSlide(target);
     } catch (err) {
       notifyHost(err instanceof Error ? err.message : '调整顺序失败', 'error');
@@ -225,13 +237,59 @@ export function SlidesView({
           filename: file.name,
           dataUrl: String(reader.result || ''),
         });
-        updateDraftSlot('image', res.relPath, true);
-        notifyHost(`已上传配图：${file.name}`, 'success');
+        const next: SlideEntry = {
+          ...draftSlide,
+          slots: { ...(draftSlide.slots || {}), image: res.relPath, imageSvg: '' },
+        };
+        setDraftSlide(next);
+        await saveSlidePatch(next, true);
+        notifyHost(`已替换配图：${file.name}`, 'success');
       } catch (err) {
         notifyHost(err instanceof Error ? err.message : '上传图片失败', 'error');
       }
     };
     reader.readAsDataURL(file);
+  }
+
+  async function approveTrialAndExpand() {
+    setSaving(true);
+    try {
+      await invoke('confirmGate', { deckId: deck.id, gate: 'trial', approved: true });
+      notifyHost('已确认试做效果，已解锁全量制作', 'success');
+      dispatchToAi(
+        conversationId,
+        `我已在 PPT 工坊审阅并确认文稿 ${deck.code} 的试做页，门禁 3 已解锁。请按大纲补全全部 ${deck.outline.length} 页幻灯片（用 ppt_create_visual(svg) 为所有图文/架构页生成主题配色矢量图，或为写实主图写 imagePrompt），完成后调用 ppt_build_and_qa 运行三层质检。`,
+      );
+    } catch (err) {
+      notifyHost(err instanceof Error ? err.message : '解锁试做门禁失败', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function askAiSvgVisual() {
+    const title = draftSlide?.slots?.title || `第 ${slideNumber} 页`;
+    dispatchToAi(
+      conversationId,
+      `请为文稿 ${deck.code} 第 ${slideNumber} 页（「${title}」）调用 ppt_create_visual(slideIndex: ${slideNumber}, mode: "svg")，严格使用已锁 style.json 配色（主色 #${style.colors.primary}、辅色 #${style.colors.secondary}、强调色 #${style.colors.accent}、表面色 #${style.colors.surface}）与 PingFang SC 字体绘制一张简洁专业的语义 SVG 概念/架构图（viewBox="0 0 960 640"），自动转为高清 PNG 嵌入本页。`,
+    );
+  }
+
+  function askAiImagePrompt() {
+    const title = draftSlide?.slots?.title || `第 ${slideNumber} 页`;
+    dispatchToAi(
+      conversationId,
+      `请为文稿 ${deck.code} 第 ${slideNumber} 页（「${title}」）调用 ppt_create_visual(slideIndex: ${slideNumber}, mode: "imagePrompt")，结合已锁 style.json 风格色板，生成一段可直接复制到 Midjourney / 即梦 / Gemini 使用的中英双语高质量生图提示词。`,
+    );
+  }
+
+  async function copyImagePrompt(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      notifyHost('已复制 AI 生图提示词，去生图工具生成后可直接点「上传图片」替换', 'success');
+    } catch {
+      notifyHost('复制失败，请手动选中提示词复制', 'warning');
+    }
   }
 
   function submitSlideAiEdit() {
@@ -248,20 +306,27 @@ export function SlidesView({
   if (slides.length === 0) {
     return (
       <div className="ppt-center-empty">
-        <Layers size={34} strokeWidth={1.5} />
+        <div className="ppt-empty-icon"><Layers size={28} strokeWidth={1.6} /></div>
         <h3>还没有生成幻灯片页面</h3>
-        <p>你可以先在「大纲」与「风格」中确认规划让 AI 试做，或直接新增一页开始编排。</p>
+        <p>
+          {!deck.outlineConfirmed && deck.outline.length > 0
+            ? '请先前往「大纲」页签拍板确认大纲，再选定风格后由 AI 试做 4–6 页。'
+            : !deck.styleLocked
+            ? '请先前往「风格」页签锁定 style.json，再由 AI 按规范试做幻灯片。'
+            : '大纲与风格均已就绪，点击下方按钮让 AI 按 12 原型生成首批试做页，或手动新增封面页。'}
+        </p>
         <div className="ppt-row-actions">
           <button
             type="button"
             className="ppt-btn ppt-btn-primary"
+            disabled={!deck.styleLocked}
             onClick={() => dispatchToAi(
               conversationId,
-              `请调用 ppt_get_state 查看文稿 ${deck.code}（「${deck.title}」），先按 12 个标准原型调用 ppt_upsert_slides 生成 4–6 页试做幻灯片（如总页数 ≤6 则全量生成），并调用 ppt_build_and_qa 运行质检。`,
+              `请调用 ppt_get_state 查看文稿 ${deck.code}（「${deck.title}」），先按 12 个标准原型调用 ppt_upsert_slides 试做 4–6 页代表页（若总页数 ≤6 则全量），用 ppt_create_visual(svg) 配好矢量图并跑 ppt_build_and_qa，然后停下来等我确认。`,
             )}
           >
             <Sparkles size={14} />
-            <span>让 AI 生成首批幻灯片</span>
+            <span>让 AI 试做首批幻灯片</span>
           </button>
           <button type="button" className="ppt-btn ppt-btn-secondary" onClick={() => void addSlide('cover')}>
             <Plus size={14} />
@@ -274,14 +339,28 @@ export function SlidesView({
 
   const slots = draftSlide?.slots || {};
   const proto = draftSlide?.prototype || 'points';
+  const supportsVisual = proto === 'cover' || proto === 'split';
 
   return (
     <div className="ppt-slides-workspace">
-      {/* Left Collapsible Thumbnail Rail */}
+      {/* Hidden shared image uploader */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          if (f) void handleImageUpload(f);
+        }}
+      />
+
+      {/* Left Collapsible Thumbnail Rail (zero visible scrollbar) */}
       {railOpen && (
         <aside className="ppt-thumb-rail">
           <div className="ppt-rail-head">
-            <span>共 {slides.length} 页</span>
+            <span>幻灯片 · {slides.length}</span>
             <button type="button" className="ppt-icon-btn" title="新增一页" onClick={() => void addSlide('points')}>
               <Plus size={14} />
             </button>
@@ -302,7 +381,7 @@ export function SlidesView({
                   <div className="ppt-thumb-meta">
                     <span className="ppt-thumb-num">{String(idx + 1).padStart(2, '0')}</span>
                     <span className="ppt-thumb-proto">{prototypeMeta[s.prototype]?.short || s.prototype}</span>
-                    {deck.qa && <span className={`ppt-dot ${pageErrs > 0 ? 'is-error' : 'is-ok'}`} title={pageErrs > 0 ? `${pageErrs} 处测量错误` : '测量通过'} />}
+                    {deck.qa && <span className={`ppt-dot ${pageErrs > 0 ? 'is-error' : 'is-ok'}`} />}
                   </div>
                   {active && (
                     <div className="ppt-thumb-actions" onClick={(e) => e.stopPropagation()}>
@@ -324,8 +403,28 @@ export function SlidesView({
         </aside>
       )}
 
-      {/* Center 16:9 Stage */}
+      {/* Center 16:9 Stage (Strictly zero Y-axis scrollbar) */}
       <main className="ppt-stage-area">
+        {/* Gate 3 Trial Approval Strip */}
+        {deck.pendingGate === 'trial' && (
+          <div className="ppt-trial-banner">
+            <div className="ppt-trial-info">
+              <span className="ppt-gate-step">门禁 3 · 试做确认</span>
+              <span>当前已试做 {slides.length} / {deck.outline.length} 页代表页，请检查版式、配色与信息密度。</span>
+            </div>
+            <div className="ppt-row-actions">
+              <button type="button" className="ppt-btn ppt-btn-ghost ppt-btn-sm" onClick={() => setAiPopoverOpen(true)}>
+                <span>提修改意见</span>
+              </button>
+              <button type="button" className="ppt-btn ppt-btn-primary ppt-btn-sm" disabled={saving} onClick={() => void approveTrialAndExpand()}>
+                <CheckCircle2 size={13} />
+                <span>试做满意 · 解锁全量制作</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Slim Stage Header Controls */}
         <div className="ppt-stage-top">
           <div className="ppt-stage-top-left">
             <button
@@ -348,7 +447,7 @@ export function SlidesView({
                 type="button"
                 className={`ppt-mode-pill ${stageMode === 'rendered' ? 'is-active' : ''}`}
                 disabled={!renderedPageRel}
-                title={renderedPageRel ? '查看 LibreOffice 真实渲染 PNG' : '请先在「质检」页运行构建与渲染'}
+                title={renderedPageRel ? '查看 LibreOffice 真实渲染 PNG' : '运行「构建质检」后可切换真实渲染图'}
                 onClick={() => setStageMode('rendered')}
               >
                 <Eye size={12} />
@@ -358,7 +457,7 @@ export function SlidesView({
                 type="button"
                 className={`ppt-mode-pill ${stageMode === 'quadrant' ? 'is-active' : ''}`}
                 disabled={quadrantRels.length === 0}
-                title={quadrantRels.length > 0 ? '2× 四象限局部放大检视' : '请先在「质检」页运行构建与渲染'}
+                title={quadrantRels.length > 0 ? '2× 四象限局部放大检视' : '运行「构建质检」后可切换四象限放大'}
                 onClick={() => setStageMode('quadrant')}
               >
                 <Grid2x2 size={12} />
@@ -368,6 +467,25 @@ export function SlidesView({
           </div>
 
           <div className="ppt-stage-top-right">
+            {supportsVisual && !slots.image && (
+              <div className="ppt-visual-quick-strip">
+                {slots.imagePrompt && (
+                  <button type="button" className="ppt-chip-btn" onClick={() => void copyImagePrompt(slots.imagePrompt)}>
+                    <Copy size={12} />
+                    <span>复制生图提示词</span>
+                  </button>
+                )}
+                <button type="button" className="ppt-chip-btn" onClick={askAiSvgVisual}>
+                  <PenTool size={12} />
+                  <span>AI 绘制 SVG 配图</span>
+                </button>
+                <button type="button" className="ppt-chip-btn" onClick={() => fileInputRef.current?.click()}>
+                  <ImagePlus size={12} />
+                  <span>上传配图</span>
+                </button>
+              </div>
+            )}
+
             {stageMode === 'quadrant' && quadrantRels.length > 0 && (
               <div className="ppt-quad-picker">
                 {['左上', '右上', '左下', '右下'].slice(0, quadrantRels.length).map((label, qIdx) => (
@@ -395,8 +513,9 @@ export function SlidesView({
           </div>
         </div>
 
-        <div className="ppt-stage-viewport">
-          <div className="ppt-stage-canvas-wrap">
+        {/* Auto-fitted 16:9 Stage Viewport — strictly overflow: hidden */}
+        <div ref={viewportRef} className="ppt-stage-viewport">
+          <div className="ppt-stage-canvas-wrap" style={{ width: stageBoxWidth }}>
             {stageMode === 'live' && draftSlide ? (
               <SlideCanvas
                 slide={draftSlide}
@@ -421,14 +540,14 @@ export function SlidesView({
           </div>
         </div>
 
-        {/* Bottom Floating Action Pill */}
-        <div className="ppt-floating-dock-wrap">
+        {/* Bottom Floating Dock (Part of normal flex footer so it NEVER overlaps slide!) */}
+        <div className="ppt-stage-dock">
           {aiPopoverOpen && (
             <div className="ppt-ai-popover">
               <input
                 autoFocus
                 value={aiPrompt}
-                placeholder={`告诉 AI 怎么改第 ${slideNumber} 页（如：精简文案、改用对比原型、补充数据来源）…`}
+                placeholder={`告诉 AI 怎么改第 ${slideNumber} 页（如：精简文案、改用对比原型、用 SVG 画架构图）…`}
                 onChange={(e) => setAiPrompt(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -512,7 +631,6 @@ export function SlidesView({
           </div>
 
           <div className="ppt-drawer-body">
-            {/* Common title field (except quote) */}
             {proto !== 'quote' && (
               <label className="ppt-field">
                 <span>页面主标题</span>
@@ -524,7 +642,6 @@ export function SlidesView({
               </label>
             )}
 
-            {/* Cover fields */}
             {proto === 'cover' && (
               <>
                 <label className="ppt-field">
@@ -542,7 +659,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Section fields */}
             {proto === 'section' && (
               <>
                 <label className="ppt-field">
@@ -556,7 +672,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Statement fields */}
             {proto === 'statement' && (
               <>
                 <label className="ppt-field">
@@ -570,7 +685,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Points fields (max 4) */}
             {proto === 'points' && (
               <div className="ppt-sublist">
                 <div className="ppt-sublist-head">
@@ -590,11 +704,7 @@ export function SlidesView({
                     <div className="ppt-subcard-head">
                       <span>卡片 {idx + 1}</span>
                       {(slots.items || []).length > 1 && (
-                        <button
-                          type="button"
-                          className="ppt-mini-btn is-danger"
-                          onClick={() => updateDraftSlot('items', (slots.items || []).filter((_: any, i: number) => i !== idx), true)}
-                        >
+                        <button type="button" className="ppt-mini-btn is-danger" onClick={() => updateDraftSlot('items', (slots.items || []).filter((_: any, i: number) => i !== idx), true)}>
                           <Trash2 size={11} />
                         </button>
                       )}
@@ -606,41 +716,26 @@ export function SlidesView({
                         updateDraftSlot('items', next, true);
                       }}
                     >
-                      {iconCatalog.map((ic) => <option key={ic.id} value={ic.id}>{ic.label} ({ic.id})</option>)}
+                      {iconCatalog.map((ic) => <option key={ic.id} value={ic.id}>{ic.label}</option>)}
                     </select>
-                    <input
-                      value={item.heading || ''}
-                      placeholder="要点标题"
-                      onChange={(e) => {
-                        const next = (slots.items || []).map((it: any, i: number) => (i === idx ? { ...it, heading: e.target.value } : it));
-                        updateDraftSlot('items', next);
-                      }}
-                      onBlur={() => void saveSlidePatch(draftSlide)}
-                    />
-                    <textarea
-                      rows={2}
-                      value={item.body || ''}
-                      placeholder="要点说明"
-                      onChange={(e) => {
-                        const next = (slots.items || []).map((it: any, i: number) => (i === idx ? { ...it, body: e.target.value } : it));
-                        updateDraftSlot('items', next);
-                      }}
-                      onBlur={() => void saveSlidePatch(draftSlide)}
-                    />
+                    <input value={item.heading || ''} placeholder="要点标题" onChange={(e) => {
+                      const next = (slots.items || []).map((it: any, i: number) => (i === idx ? { ...it, heading: e.target.value } : it));
+                      updateDraftSlot('items', next);
+                    }} onBlur={() => void saveSlidePatch(draftSlide)} />
+                    <textarea rows={2} value={item.body || ''} placeholder="要点说明" onChange={(e) => {
+                      const next = (slots.items || []).map((it: any, i: number) => (i === idx ? { ...it, body: e.target.value } : it));
+                      updateDraftSlot('items', next);
+                    }} onBlur={() => void saveSlidePatch(draftSlide)} />
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Split fields */}
             {proto === 'split' && (
               <>
                 <label className="ppt-field">
                   <span>图片位置</span>
-                  <select
-                    value={slots.imageSide || 'right'}
-                    onChange={(e) => updateDraftSlot('imageSide', e.target.value, true)}
-                  >
+                  <select value={slots.imageSide || 'right'} onChange={(e) => updateDraftSlot('imageSide', e.target.value, true)}>
                     <option value="right">左文右图</option>
                     <option value="left">左图右文</option>
                   </select>
@@ -659,52 +754,66 @@ export function SlidesView({
                   />
                 </label>
                 <label className="ppt-field">
-                  <span>图示说明文案</span>
+                  <span>图注说明</span>
                   <input value={slots.visualNote || ''} onChange={(e) => updateDraftSlot('visualNote', e.target.value)} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
               </>
             )}
 
-            {/* Image uploader for cover & split */}
-            {(proto === 'cover' || proto === 'split') && (
-              <div className="ppt-field">
-                <span>配图素材</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  hidden
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => {
-                    const f = e.currentTarget.files?.[0];
-                    e.currentTarget.value = '';
-                    if (f) void handleImageUpload(f);
-                  }}
-                />
-                <div className="ppt-row-actions">
-                  <button type="button" className="ppt-btn ppt-btn-secondary ppt-btn-sm" onClick={() => fileInputRef.current?.click()}>
-                    <ImagePlus size={13} />
-                    <span>{slots.image ? '替换图片' : '上传图片'}</span>
-                  </button>
+            {/* 4-Tier Visual Asset Workbench for cover & split */}
+            {supportsVisual && (
+              <div className="ppt-visual-workbench">
+                <div className="ppt-sublist-head">
+                  <span>配图方案（SVG / 上传 / 生图提示词）</span>
                   {slots.image && (
-                    <button type="button" className="ppt-btn ppt-btn-ghost ppt-btn-sm" onClick={() => updateDraftSlot('image', '', true)}>
-                      移除图片
+                    <button
+                      type="button"
+                      className="ppt-mini-text-btn"
+                      onClick={() => {
+                        const next = { ...draftSlide, slots: { ...(draftSlide.slots || {}), image: '', imageSvg: '' } };
+                        setDraftSlide(next);
+                        void saveSlidePatch(next, true);
+                      }}
+                    >
+                      移除当前图
                     </button>
                   )}
                 </div>
+                <div className="ppt-visual-btn-grid">
+                  <button type="button" className="ppt-btn ppt-btn-secondary ppt-btn-sm" onClick={() => fileInputRef.current?.click()}>
+                    <ImagePlus size={13} />
+                    <span>{slots.image ? '替换本地图' : '上传图片'}</span>
+                  </button>
+                  <button type="button" className="ppt-btn ppt-btn-secondary ppt-btn-sm" onClick={askAiSvgVisual}>
+                    <PenTool size={13} />
+                    <span>AI 画 SVG</span>
+                  </button>
+                </div>
+                {slots.imagePrompt ? (
+                  <div className="ppt-prompt-box">
+                    <div className="ppt-prompt-head">
+                      <span>AI 生图提示词</span>
+                      <button type="button" className="ppt-mini-text-btn" onClick={() => void copyImagePrompt(slots.imagePrompt)}>
+                        <Copy size={11} /> 复制
+                      </button>
+                    </div>
+                    <p>{slots.imagePrompt}</p>
+                  </div>
+                ) : (
+                  <button type="button" className="ppt-btn ppt-btn-ghost ppt-btn-sm ppt-btn-block" onClick={askAiImagePrompt}>
+                    <Sparkles size={13} />
+                    <span>让 AI 生成外部生图提示词</span>
+                  </button>
+                )}
               </div>
             )}
 
-            {/* Stats fields (max 4) */}
             {proto === 'stats' && (
               <div className="ppt-sublist">
                 <div className="ppt-sublist-head">
                   <span>指标卡片（{(slots.metrics || []).length} / 4）</span>
                   {(slots.metrics || []).length < 4 && (
-                    <button
-                      type="button"
-                      className="ppt-mini-text-btn"
-                      onClick={() => updateDraftSlot('metrics', [...(slots.metrics || []), { icon: 'fa/FaRocket', value: '0%', label: '新指标', detail: '' }], true)}
-                    >
+                    <button type="button" className="ppt-mini-text-btn" onClick={() => updateDraftSlot('metrics', [...(slots.metrics || []), { icon: 'fa/FaRocket', value: '0%', label: '新指标', detail: '' }], true)}>
                       + 添加
                     </button>
                   )}
@@ -736,7 +845,6 @@ export function SlidesView({
               </div>
             )}
 
-            {/* Chart fields */}
             {proto === 'chart' && (
               <>
                 <label className="ppt-field">
@@ -751,35 +859,21 @@ export function SlidesView({
                 </label>
                 <label className="ppt-field">
                   <span>分类轴（逗号分隔）</span>
-                  <input
-                    value={(slots.categories || []).join(', ')}
-                    onChange={(e) => updateDraftSlot('categories', e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean))}
-                    onBlur={() => void saveSlidePatch(draftSlide)}
-                  />
+                  <input value={(slots.categories || []).join(', ')} onChange={(e) => updateDraftSlot('categories', e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean))} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
                 <label className="ppt-field">
                   <span>右侧关键洞察（每行 1 条，最多 6 条）</span>
-                  <textarea
-                    rows={4}
-                    value={(slots.takeaways || []).join('\n')}
-                    onChange={(e) => updateDraftSlot('takeaways', linesToArray(e.target.value).slice(0, 6))}
-                    onBlur={() => void saveSlidePatch(draftSlide)}
-                  />
+                  <textarea rows={4} value={(slots.takeaways || []).join('\n')} onChange={(e) => updateDraftSlot('takeaways', linesToArray(e.target.value).slice(0, 6))} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
               </>
             )}
 
-            {/* Compare fields (2-3 columns) */}
             {proto === 'compare' && (
               <div className="ppt-sublist">
                 <div className="ppt-sublist-head">
                   <span>对比列（{(slots.columns || []).length} / 3）</span>
                   {(slots.columns || []).length < 3 && (
-                    <button
-                      type="button"
-                      className="ppt-mini-text-btn"
-                      onClick={() => updateDraftSlot('columns', [...(slots.columns || []), { tag: '方案', heading: '新方案', highlight: false, points: ['要点 1'] }], true)}
-                    >
+                    <button type="button" className="ppt-mini-text-btn" onClick={() => updateDraftSlot('columns', [...(slots.columns || []), { tag: '方案', heading: '新方案', highlight: false, points: ['要点 1'] }], true)}>
                       + 添加列
                     </button>
                   )}
@@ -788,14 +882,10 @@ export function SlidesView({
                   <div key={idx} className="ppt-subcard">
                     <div className="ppt-subcard-head">
                       <label className="ppt-check-inline">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(col.highlight)}
-                          onChange={(e) => {
-                            const next = (slots.columns || []).map((it: any, i: number) => (i === idx ? { ...it, highlight: e.target.checked } : it));
-                            updateDraftSlot('columns', next, true);
-                          }}
-                        />
+                        <input type="checkbox" checked={Boolean(col.highlight)} onChange={(e) => {
+                          const next = (slots.columns || []).map((it: any, i: number) => (i === idx ? { ...it, highlight: e.target.checked } : it));
+                          updateDraftSlot('columns', next, true);
+                        }} />
                         <span>高亮推荐</span>
                       </label>
                       {(slots.columns || []).length > 2 && (
@@ -804,7 +894,7 @@ export function SlidesView({
                         </button>
                       )}
                     </div>
-                    <input value={col.tag || ''} placeholder="标签（如 推荐方案）" onChange={(e) => {
+                    <input value={col.tag || ''} placeholder="标签" onChange={(e) => {
                       const next = (slots.columns || []).map((it: any, i: number) => (i === idx ? { ...it, tag: e.target.value } : it));
                       updateDraftSlot('columns', next);
                     }} onBlur={() => void saveSlidePatch(draftSlide)} />
@@ -821,17 +911,12 @@ export function SlidesView({
               </div>
             )}
 
-            {/* Process fields (max 6) */}
             {proto === 'process' && (
               <div className="ppt-sublist">
                 <div className="ppt-sublist-head">
                   <span>流程步骤（{(slots.steps || []).length} / 6）</span>
                   {(slots.steps || []).length < 6 && (
-                    <button
-                      type="button"
-                      className="ppt-mini-text-btn"
-                      onClick={() => updateDraftSlot('steps', [...(slots.steps || []), { step: `0${(slots.steps || []).length + 1}`, heading: '新步骤', detail: '' }], true)}
-                    >
+                    <button type="button" className="ppt-mini-text-btn" onClick={() => updateDraftSlot('steps', [...(slots.steps || []), { step: `0${(slots.steps || []).length + 1}`, heading: '新步骤', detail: '' }], true)}>
                       + 添加
                     </button>
                   )}
@@ -859,29 +944,19 @@ export function SlidesView({
               </div>
             )}
 
-            {/* Table fields */}
             {proto === 'table' && (
               <>
                 <label className="ppt-field">
                   <span>表头（逗号分隔）</span>
-                  <input
-                    value={(slots.headers || []).join(', ')}
-                    onChange={(e) => updateDraftSlot('headers', e.target.value.split(/[,，]/).map((s) => s.trim()))}
-                    onBlur={() => void saveSlidePatch(draftSlide)}
-                  />
+                  <input value={(slots.headers || []).join(', ')} onChange={(e) => updateDraftSlot('headers', e.target.value.split(/[,，]/).map((s) => s.trim()))} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
                 <label className="ppt-field">
                   <span>数据行（每行一条，逗号分列，最多 8 行）</span>
-                  <textarea
-                    rows={6}
-                    value={(slots.rows || []).map((r: string[]) => r.join(', ')).join('\n')}
-                    onChange={(e) => {
-                      const rows = e.target.value.split('\n').filter((l) => l.trim()).slice(0, 8)
-                        .map((l) => l.split(/[,，]/).map((c) => c.trim()));
-                      updateDraftSlot('rows', rows);
-                    }}
-                    onBlur={() => void saveSlidePatch(draftSlide)}
-                  />
+                  <textarea rows={6} value={(slots.rows || []).map((r: string[]) => r.join(', ')).join('\n')} onChange={(e) => {
+                    const rows = e.target.value.split('\n').filter((l) => l.trim()).slice(0, 8)
+                      .map((l) => l.split(/[,，]/).map((c) => c.trim()));
+                    updateDraftSlot('rows', rows);
+                  }} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
                 <label className="ppt-field">
                   <span>表注</span>
@@ -890,7 +965,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Quote fields */}
             {proto === 'quote' && (
               <>
                 <label className="ppt-field">
@@ -908,7 +982,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Closing fields */}
             {proto === 'closing' && (
               <>
                 <label className="ppt-field">
@@ -917,12 +990,7 @@ export function SlidesView({
                 </label>
                 <label className="ppt-field">
                   <span>下一步行动（每行 1 条，最多 6 条）</span>
-                  <textarea
-                    rows={4}
-                    value={(slots.nextSteps || []).join('\n')}
-                    onChange={(e) => updateDraftSlot('nextSteps', linesToArray(e.target.value).slice(0, 6))}
-                    onBlur={() => void saveSlidePatch(draftSlide)}
-                  />
+                  <textarea rows={4} value={(slots.nextSteps || []).join('\n')} onChange={(e) => updateDraftSlot('nextSteps', linesToArray(e.target.value).slice(0, 6))} onBlur={() => void saveSlidePatch(draftSlide)} />
                 </label>
                 <label className="ppt-field">
                   <span>联系方式 / 落款</span>
@@ -931,7 +999,6 @@ export function SlidesView({
               </>
             )}
 
-            {/* Source footer (for content slides) */}
             {!['cover', 'section', 'closing'].includes(proto) && (
               <label className="ppt-field">
                 <span>页脚数据来源</span>
@@ -939,16 +1006,9 @@ export function SlidesView({
               </label>
             )}
 
-            {/* Speaker notes */}
             <label className="ppt-field">
-              <span>演讲者备注（导出到 PPT 备注栏）</span>
-              <textarea
-                rows={3}
-                value={draftSlide.notes || ''}
-                placeholder="本页口播重点、翻页衔接语…"
-                onChange={(e) => setDraftSlide({ ...draftSlide, notes: e.target.value })}
-                onBlur={() => void saveSlidePatch(draftSlide)}
-              />
+              <span>演讲者备注</span>
+              <textarea rows={3} value={draftSlide.notes || ''} placeholder="本页口播重点…" onChange={(e) => setDraftSlide({ ...draftSlide, notes: e.target.value })} onBlur={() => void saveSlidePatch(draftSlide)} />
             </label>
           </div>
         </aside>

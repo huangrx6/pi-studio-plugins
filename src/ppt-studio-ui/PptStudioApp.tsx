@@ -42,7 +42,7 @@ const STAGE_TEXT: Record<DeckStage, string> = {
   clarify: '需求澄清',
   outline: '大纲待确认',
   style: '风格待锁定',
-  trial: '试做确认',
+  trial: '试做待确认',
   full: '全量制作',
   ready: '已就绪',
 };
@@ -94,7 +94,6 @@ export function PptStudioApp() {
   const decks = snapshot?.decks || [];
   const conversationId = snapshot?.conversationId || null;
 
-  // Apply AI/system navigation hints smoothly without overriding subsequent user clicks
   useEffect(() => {
     const hint = snapshot?.uiHint;
     if (!hint || hint.ts <= lastHintTsRef.current) return;
@@ -106,7 +105,6 @@ export function PptStudioApp() {
     }
   }, [snapshot?.uiHint, activeDeck?.id]);
 
-  // Keep slide index within bounds when switching decks or deleting slides
   useEffect(() => {
     if (!activeDeck) return;
     if (activeSlideIndex >= activeDeck.slides.length && activeDeck.slides.length > 0) {
@@ -114,7 +112,6 @@ export function PptStudioApp() {
     }
   }, [activeDeck?.id, activeDeck?.slides.length, activeSlideIndex]);
 
-  // Close popovers on outside click / Escape
   useEffect(() => {
     if (!deckMenuOpen && !exportMenuOpen) return;
     const onDown = (e: PointerEvent) => {
@@ -230,11 +227,11 @@ export function PptStudioApp() {
   function openTempChatForDeck() {
     if (activeDeck) {
       openTemporaryChat(
-        `请挂载 PPT 文稿 ${activeDeck.code}（「${activeDeck.title}」），先调用 ppt_get_state 查看当前阶段、大纲、风格与质检状态，协助我继续完善。`,
+        `请挂载 PPT 文稿 ${activeDeck.code}（「${activeDeck.title}」），先调用 ppt_get_state 查看当前阶段、门禁状态与质检结果，协助我继续完善。`,
         `${activeDeck.code} PPT 协作`,
       );
     } else {
-      openTemporaryChat('我想制作一份高质量 PPT，请先调用 ppt_get_state 检查环境并引导我明确用途、受众、素材与风格。', '新建 PPT 协作');
+      openTemporaryChat('我想制作一份高质量 PPT，请先调用 ppt_get_state 检查环境并引导我明确用途、受众、素材与风格方向。', '新建 PPT 协作');
     }
   }
 
@@ -242,30 +239,50 @@ export function PptStudioApp() {
   const isBuilding = Boolean(snapshot?.building || busy);
   const ThemeIcon = themePref === 'light' ? Sun : themePref === 'dark' ? Moon : Monitor;
 
-  const tabs = useMemo<Array<{ id: StudioTab; label: string; icon: typeof ListChecks; badge?: string; tone?: 'warn' | 'error' | 'ok' }>>(() => {
+  const tabs = useMemo<Array<{ id: StudioTab; step: string; label: string; icon: typeof ListChecks; badge?: string; tone?: 'warn' | 'error' | 'ok' }>>(() => {
     if (!activeDeck) return [];
     return [
       {
         id: 'outline',
+        step: '1',
         label: '大纲',
         icon: ListChecks,
-        badge: activeDeck.outline.length > 0 ? String(activeDeck.outline.length) : undefined,
+        badge: activeDeck.pendingGate === 'outline'
+          ? '待确认'
+          : activeDeck.outlineConfirmed
+          ? '✓'
+          : activeDeck.outline.length > 0
+          ? String(activeDeck.outline.length)
+          : undefined,
+        tone: activeDeck.pendingGate === 'outline' ? 'warn' : activeDeck.outlineConfirmed ? 'ok' : undefined,
       },
       {
         id: 'style',
+        step: '2',
         label: '风格',
         icon: Palette,
-        badge: !activeDeck.styleLocked ? (activeDeck.styleCandidates.length > 0 ? `${activeDeck.styleCandidates.length}` : '待锁') : undefined,
-        tone: !activeDeck.styleLocked ? 'warn' : undefined,
+        badge: activeDeck.pendingGate === 'style'
+          ? '待锁定'
+          : activeDeck.styleLocked
+          ? '✓'
+          : undefined,
+        tone: activeDeck.pendingGate === 'style' ? 'warn' : activeDeck.styleLocked ? 'ok' : undefined,
       },
       {
         id: 'slides',
+        step: '3',
         label: '幻灯片',
         icon: Layers,
-        badge: activeDeck.slides.length > 0 ? String(activeDeck.slides.length) : undefined,
+        badge: activeDeck.pendingGate === 'trial'
+          ? '试做待审'
+          : activeDeck.slides.length > 0
+          ? String(activeDeck.slides.length)
+          : undefined,
+        tone: activeDeck.pendingGate === 'trial' ? 'warn' : undefined,
       },
       {
         id: 'qa',
+        step: '4',
         label: '质检',
         icon: ShieldCheck,
         badge: qaErrCount !== null ? (qaErrCount === 0 && activeDeck.qa?.structure?.passed ? '✓' : String(qaErrCount)) : undefined,
@@ -291,7 +308,7 @@ export function PptStudioApp() {
 
   return (
     <div className="ppt-shell" data-theme={effectiveTheme}>
-      {/* Top 44px Excalidraw-minimalist Toolbar */}
+      {/* Sleek 48px Studio Topbar */}
       <header className="ppt-topbar">
         <div className="ppt-topbar-left">
           <div className="ppt-deck-picker" ref={deckMenuRef}>
@@ -300,7 +317,7 @@ export function PptStudioApp() {
               className="ppt-deck-trigger"
               onClick={() => { setDeckMenuOpen((v) => !v); setEditingDeckId(null); }}
             >
-              <Presentation size={14} className="ppt-brand-icon" />
+              <span className="ppt-brand-mark">P</span>
               <span className="ppt-deck-label" title={activeDeck?.title || 'PPT 工坊'}>
                 {activeDeck ? activeDeck.title : 'PPT 工坊'}
               </span>
@@ -380,7 +397,7 @@ export function PptStudioApp() {
                   </button>
                   <button type="button" className="ppt-menu-action" onClick={() => void createNewDeck(true)}>
                     <Sparkles size={13} />
-                    <span>加载示例演示稿</span>
+                    <span>加载 6 页示例演示稿</span>
                   </button>
                 </div>
               </div>
@@ -388,15 +405,15 @@ export function PptStudioApp() {
           </div>
 
           {activeDeck && (
-            <span className={`ppt-stage-pill is-${activeDeck.stage}`} title={`编号 ${activeDeck.code}`}>
+            <span className={`ppt-stage-pill ${activeDeck.pendingGate ? 'is-gate' : `is-${activeDeck.stage}`}`} title={`编号 ${activeDeck.code}`}>
               {isBuilding ? '构建中…' : STAGE_TEXT[activeDeck.stage]}
             </span>
           )}
         </div>
 
-        {/* Center 4-Tab Segmented Control */}
+        {/* Center 4-Step Pipeline Tabs */}
         {activeDeck && (
-          <nav className="ppt-tabs" role="tablist" aria-label="PPT 工坊视图切换">
+          <nav className="ppt-tabs" role="tablist" aria-label="PPT 工坊流程视图">
             {tabs.map((item) => {
               const Icon = item.icon;
               return (
@@ -408,6 +425,7 @@ export function PptStudioApp() {
                   className={`ppt-tab ${tab === item.id ? 'is-active' : ''}`}
                   onClick={() => setTab(item.id)}
                 >
+                  <span className="ppt-tab-step">{item.step}</span>
                   <Icon size={13} />
                   <span>{item.label}</span>
                   {item.badge && <span className={`ppt-tab-badge ${item.tone ? `is-${item.tone}` : ''}`}>{item.badge}</span>}
@@ -419,12 +437,7 @@ export function PptStudioApp() {
 
         {/* Right Actions */}
         <div className="ppt-topbar-right">
-          <button
-            type="button"
-            className="ppt-icon-btn"
-            title="带入临时对话协作"
-            onClick={openTempChatForDeck}
-          >
+          <button type="button" className="ppt-icon-btn" title="带入临时对话协作" onClick={openTempChatForDeck}>
             <MessageSquarePlus size={14} />
           </button>
 
@@ -442,12 +455,7 @@ export function PptStudioApp() {
 
           {activeDeck && activeDeck.slides.length > 0 && (
             <div className="ppt-export-wrap" ref={exportMenuRef}>
-              <button
-                type="button"
-                className="ppt-export-btn"
-                disabled={isBuilding}
-                onClick={() => setExportMenuOpen((v) => !v)}
-              >
+              <button type="button" className="ppt-export-btn" disabled={isBuilding} onClick={() => setExportMenuOpen((v) => !v)}>
                 <Download size={13} />
                 <span>导出</span>
               </button>
@@ -478,16 +486,16 @@ export function PptStudioApp() {
         </div>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div className="ppt-body">
         {!activeDeck ? (
           <div className="ppt-welcome">
             <div className="ppt-welcome-hero">
-              <div className="ppt-welcome-icon"><Presentation size={28} /></div>
-              <h2>PPT 工坊 · 与对话协同成稿</h2>
+              <div className="ppt-welcome-mark">P</div>
+              <div className="ppt-welcome-tag">PPTX STUDIO · 12 列网格 × 三道人工门禁</div>
+              <h2>与对话协同，做出真正可交付的演示文稿</h2>
               <p>
-                基于 12 列网格与 12 个标准原型，不内置模型、完全打通当前对话与临时对话。
-                在聊天里描述主题或贴入素材，右侧实时同步大纲、风格锁定、幻灯片与三层质检。
+                大纲由你拍板、风格由你点选锁定、试做满意再全量生成；内置 SVG 矢量配图与生图提示词管线，零仓库侵入并原生打通日常对话与临时对话。
               </p>
             </div>
 
@@ -497,12 +505,12 @@ export function PptStudioApp() {
                 className="ppt-starter-card"
                 onClick={() => dispatchToAi(
                   conversationId,
-                  '我想用 PPT 工坊制作一份演示文稿。请先调用 ppt_get_state 检查运行环境，然后通过最多 1 轮简洁提问帮我明确用途、受众、页数、素材与风格方向。',
+                  '我想用 PPT 工坊制作一份演示文稿。请先调用 ppt_get_state 检查运行环境，然后通过简洁提问帮我明确用途、受众、页数、素材与风格方向，大纲完成后停下来等我在「大纲」页签拍板。',
                 )}
               >
-                <Sparkles size={18} />
-                <strong>从主题开始制作</strong>
-                <span>AI 引导澄清需求、梳理大纲、提供 3 套风格样例并试做</span>
+                <span className="ppt-starter-icon"><Sparkles size={17} /></span>
+                <strong>从主题开始共创</strong>
+                <span>澄清需求 → 大纲门禁 → 3 套风格实时预览锁定 → 试做 4–6 页确认</span>
               </button>
 
               <button
@@ -510,13 +518,13 @@ export function PptStudioApp() {
                 className="ppt-starter-card"
                 onClick={() => dispatchToAi(
                   conversationId,
-                  '我已准备好素材或大纲（见下），请调用 ppt_create_or_attach 建稿并按快路径帮我锁定默认风格、生成逐页大纲与试做幻灯片：\n\n',
+                  '我已准备好素材（见下），请先调用 ppt_create_or_attach 建稿并调用 ppt_set_outline 梳理逐页大纲，写完后停下来等我在右侧「大纲」页签审阅确认：\n\n',
                   { submit: false },
                 )}
               >
-                <FileText size={18} />
-                <strong>贴入素材 / 文档速成</strong>
-                <span>把需求文档或大纲直接填入聊天框，走快路径快速出稿</span>
+                <span className="ppt-starter-icon"><FileText size={17} /></span>
+                <strong>贴入文档 / 素材提炼</strong>
+                <span>将调研报告或项目纪要填入聊天框，AI 提炼每页结论与数据来源</span>
               </button>
 
               <button
@@ -524,9 +532,9 @@ export function PptStudioApp() {
                 className="ppt-starter-card"
                 onClick={() => void createNewDeck(true)}
               >
-                <Layers size={18} />
-                <strong>加载 6 页示例演示稿</strong>
-                <span>零 Token 立即体验 4 大视图、实时同构画布、槽位微调与 .pptx 导出</span>
+                <span className="ppt-starter-icon"><Layers size={17} /></span>
+                <strong>体验 6 页示例演示稿</strong>
+                <span>零 Token 立即试用四视图工作台、风格实时切换、槽位直改与 .pptx 导出</span>
               </button>
             </div>
           </div>
