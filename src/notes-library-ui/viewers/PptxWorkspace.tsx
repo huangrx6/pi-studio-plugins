@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PptxEditor } from '@pptx-editor.dev/react';
+import { PptxEditor, useSlideshow } from '@pptx-editor.dev/react';
 import '@pptx-editor.dev/react/styles.css';
 import { AlertTriangle } from 'lucide-react';
 import { message } from '../bridge';
 import { dataUrlToUint8Array, saveAttachmentBytes, type EditorWorkspaceProps } from './doc-utils';
 
 const EMPTY_FONTS = [] as const;
+
+type SlideshowApi = {
+  start: (from: 'start' | 'current') => void;
+  stop: () => void;
+};
+
+function SlideshowBridge({ onBind }: { onBind: (api: SlideshowApi) => void }) {
+  const show = useSlideshow();
+  const bindRef = useRef(onBind);
+  bindRef.current = onBind;
+  useEffect(() => {
+    bindRef.current({ start: show.start, stop: show.stop });
+  }, [show.start, show.stop]);
+  return null;
+}
 
 export default function PptxWorkspace({
   attachment,
@@ -15,9 +30,13 @@ export default function PptxWorkspace({
   onDirtyChange,
   onNotice,
   saveSignal,
-}: EditorWorkspaceProps) {
+  presentRequest,
+}: EditorWorkspaceProps & {
+  presentRequest?: { from: 'start' | 'current'; seq: number } | null;
+}) {
   const bytes = useMemo(() => dataUrlToUint8Array(attachment.dataUrl || ''), [attachment.dataUrl]);
   const editorRef = useRef<{ save: () => Uint8Array | null } | null>(null);
+  const slideshowRef = useRef<SlideshowApi | null>(null);
   const dirtyRef = useRef(false);
   const readyRef = useRef(false);
   const revisionRef = useRef(attachment.revision || '');
@@ -31,6 +50,11 @@ export default function PptxWorkspace({
     setErr('');
     revisionRef.current = attachment.revision || '';
   }, [attachment.path, attachment.revision, onDirtyChange]);
+
+  useEffect(() => {
+    if (!presentRequest?.seq) return;
+    slideshowRef.current?.start(presentRequest.from);
+  }, [presentRequest]);
 
   const performSave = useCallback(async () => {
     const ed = editorRef.current;
@@ -90,7 +114,9 @@ export default function PptxWorkspace({
               onDirtyChange(true);
             }
           }}
-        />
+        >
+          <SlideshowBridge onBind={(api) => { slideshowRef.current = api; }} />
+        </PptxEditor>
       </div>
     </div>
   );

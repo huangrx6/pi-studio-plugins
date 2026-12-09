@@ -1394,7 +1394,8 @@ kbd {
   flex: none;
 }
 .doc-viewer-save,
-.doc-viewer-open {
+.doc-viewer-open,
+.doc-viewer-present {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1407,6 +1408,15 @@ kbd {
   font-size: var(--text-description);
   flex: none;
   transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+.doc-viewer-present {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+}
+.doc-viewer-present:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .doc-viewer-open:hover,
 .doc-viewer-save:hover:not(:disabled) { background: var(--surface-hover); }
@@ -1613,12 +1623,15 @@ kbd {
 }
 .notes-pdf-sidebar-list {
   flex: 1;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  scrollbar-width: none;
 }
+.notes-pdf-sidebar-list::-webkit-scrollbar { display: none; }
 .notes-pdf-thumb-item,
 .notes-pdf-outline-item {
   display: flex;
@@ -1819,6 +1832,41 @@ kbd {
   min-height: 0;
   min-width: 0;
   overflow: auto;
+}
+
+/* PPTX Editor visual polish: balanced centered rail, hidden Y scrollbar, fixed-width slide numbers */
+.notes-office-surface .pptx-default__dock {
+  padding: 8px 14px 4px;
+}
+.notes-office-surface .pptx-default__workspace {
+  padding: 10px 0 14px 12px;
+  align-items: center;
+}
+.notes-office-surface .pptx-default__main {
+  align-self: stretch;
+}
+.notes-office-surface .pptx-rail {
+  height: 100%;
+  max-height: 100%;
+  border: 1px solid var(--kn-divider);
+}
+.notes-office-surface .pptx-rail__list {
+  scrollbar-width: none;
+  padding: 10px 10px 6px 8px;
+}
+.notes-office-surface .pptx-rail__list::-webkit-scrollbar {
+  display: none;
+}
+.notes-office-surface .pptx-rail__number {
+  width: 24px;
+  min-width: 24px;
+  flex: 0 0 24px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.notes-office-surface .pptx-rail__thumb {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* Image Viewer & Canvas Editor */

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle, ExternalLink, FileSpreadsheet, FileText, FileType2, FolderSearch,
-  Image as ImageIcon, Presentation, Save,
+  Image as ImageIcon, Play, Presentation, Save,
 } from 'lucide-react';
 import type { Scheme } from './appearance';
 import { message, request, type AttachmentData, type Entry } from './bridge';
@@ -43,6 +43,7 @@ export default function DocumentViewer({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveSignal, setSaveSignal] = useState(0);
+  const [presentRequest, setPresentRequest] = useState<{ from: 'start' | 'current'; seq: number } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +98,27 @@ export default function DocumentViewer({
         {dirty && <span className="doc-viewer-dirty" role="status">未保存</span>}
         <span className="doc-viewer-spacer" />
         <div className="doc-viewer-actions">
+          {attachment?.kind === 'pptx' && !attachment.tooLarge && (
+            <>
+              <button
+                type="button"
+                className="doc-viewer-present"
+                title="从头开始全屏演示放映 (F5)"
+                onClick={() => setPresentRequest(cur => ({ from: 'start', seq: (cur?.seq ?? 0) + 1 }))}
+              >
+                <Play size={12} aria-hidden="true" />
+                <span>演示</span>
+              </button>
+              <button
+                type="button"
+                className="doc-viewer-open"
+                title="从当前幻灯片开始演示 (Shift+F5)"
+                onClick={() => setPresentRequest(cur => ({ from: 'current', seq: (cur?.seq ?? 0) + 1 }))}
+              >
+                当前页放映
+              </button>
+            </>
+          )}
           {canEdit && (
             <button
               type="button"
@@ -174,6 +196,7 @@ export default function DocumentViewer({
               onDirtyChange={setDirty}
               onNotice={onNotice}
               saveSignal={saveSignal}
+              presentRequest={presentRequest}
             />
           )}
           {attachment.kind === 'image' && attachment.dataUrl && (
