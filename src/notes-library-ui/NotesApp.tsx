@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   Check, ChevronsDownUp, ClipboardCopy, ClipboardPaste, Code2, Copy, CopyPlus, Download, ExternalLink, Eye, FileDown, FilePlus2,
-  FileText, FolderInput, FolderOpen, FolderPlus, FolderSearch, Link2, ListTree, MoreHorizontal, Pencil, Plus, PanelLeft, RefreshCw, Scissors,
-  Search, Settings2, Sparkles, Trash2, X,
+  FileText, FolderInput, FolderOpen, FolderPlus, FolderSearch, Link2, ListTree, MoreHorizontal, PanelLeft, Pencil, Plus, RefreshCw, Scissors,
+  Search, Settings2, Sparkles, SquarePlus, Trash2, X,
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
@@ -17,10 +17,11 @@ import { MoreMenu, TreeContextMenu, type MenuGroups, type MenuLeaf } from './Men
 import { NotesTree, type CreateKind } from './NotesTree';
 import { Modal, MoveEntry } from './NotesDialogs';
 import { QuickSwitcher } from './QuickSwitcher';
+import { TabBar } from './TabBar';
 import { Breadcrumb, IconButton, ThemeMenu } from './Toolbar';
 import { ResizableOutline, SIDEBAR_BOUNDS } from './ResizableOutline';
 import {
-  mergeScroll, normalizeView, primaryModifier, scrollKey,
+  MAX_TABS, mergeScroll, normalizeView, primaryModifier, scrollKey,
   type ViewMode, type ViewPatch, type ViewState,
 } from './viewState';
 
@@ -130,6 +131,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const [creating, setCreating] = useState<{ parent: string; kind: CreateKind } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [switcher, setSwitcher] = useState(false);
+  const [revealTarget, setRevealTarget] = useState<{ path: string; seq: number } | null>(null);
+  const [outlineTip, setOutlineTip] = useState<{ text: string; top: number; right: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
@@ -150,6 +153,21 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const missingSections = sections.some(section => !tree.sections[section.id]);
   const entryByPath = useMemo(() => indexEntries(tree.entries), [tree.entries]);
   const mod = primaryModifier();
+  const pinnedSet = useMemo(() => new Set(view.pinnedTabs), [view.pinnedTabs]);
+  const openTabs = useMemo<Entry[]>(() => {
+    const resolved: Entry[] = [];
+    for (const p of view.tabs) {
+      const found = entryByPath.get(p) ?? (entry?.path === p ? entry : undefined);
+      if (found && found.kind !== 'folder') resolved.push(found);
+    }
+    if (entry && entry.kind !== 'folder' && !resolved.some(t => t.path === entry.path)) {
+      resolved.push(entry);
+    }
+    return [
+      ...resolved.filter(t => pinnedSet.has(t.path)),
+      ...resolved.filter(t => !pinnedSet.has(t.path)),
+    ];
+  }, [view.tabs, entryByPath, entry, pinnedSet]);
 
   // ---- View state: optimistic local copy + durable `view.json` through the host ----
   function patchView(patch: ViewPatch, quiet = false) {
@@ -373,17 +391,32 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return () => { live = false; };
   }, [activePath, editable, library.id, outline, revision]);
 
-  const scrollHeadingIntoView = useCallback((id: string) => {
-    if (!id) return false;
+  const scrollHeadingIntoView = useCallback((id: string, index?: number) => {
+    if (!id && index === undefined) return false;
     const scroller = readingRef.current;
-    const el = document.getElementById(id);
+    let el: HTMLElement | null = id ? document.getElementById(id) : null;
+    if (!el && scroller && id) {
+      el = scroller.querySelector(`[id="${CSS.escape(id)}"]`);
+    }
+    if (!el && scroller && typeof index === 'number') {
+      el = scroller.querySelector(`[data-heading-idx="${index}"]`) as HTMLElement | null;
+      if (!el) {
+        const all = Array.from(scroller.querySelectorAll('.typora-prosemirror h1, .typora-prosemirror h2, .typora-prosemirror h3, .typora-prosemirror h4, .typora-prosemirror h5, .typora-prosemirror h6'))
+          .filter(node => node.textContent?.trim());
+        el = (all[index] as HTMLElement | undefined) ?? null;
+      }
+    }
     if (!el) return false;
     if (scroller && scroller.contains(el)) {
-      const targetTop = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
-      scroller.scrollTop = Math.max(0, targetTop);
+      const targetTop = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 20;
+      scroller.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
     } else {
-      el.scrollIntoView({ block: 'start' });
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }
+    el.classList.remove('is-heading-flash');
+    void el.offsetWidth;
+    el.classList.add('is-heading-flash');
+    window.setTimeout(() => el?.classList.remove('is-heading-flash'), 950);
     return true;
   }, []);
 
@@ -424,11 +457,19 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   useEffect(() => {
     if (restoreTried.current || tree === EMPTY_TREE) return;
     restoreTried.current = true;
-    const path = view.lastPath;
-    if (!path || entry) return;
-    const found = tree.entries.find(item => item.path === path);
-    if (found) open(found);
-    else if (path) patchView({ lastPath: '' }, true);
+    const existingSet = new Set(tree.entries.filter(item => item.kind !== 'folder').map(item => item.path));
+    const validTabs = view.tabs.filter(p => existingSet.has(p));
+    const validPinned = view.pinnedTabs.filter(p => validTabs.includes(p));
+    const targetPath = (view.lastPath && existingSet.has(view.lastPath))
+      ? view.lastPath
+      : (validTabs[0] ?? '');
+    if (validTabs.length !== view.tabs.length || validPinned.length !== view.pinnedTabs.length) {
+      patchView({ tabs: validTabs, pinnedTabs: validPinned, lastPath: targetPath }, true);
+    }
+    if (!targetPath || entry) return;
+    const found = tree.entries.find(item => item.path === targetPath);
+    if (found) open(found, '', { keepTabs: true });
+    else patchView({ lastPath: '' }, true);
   }, [tree]);
 
   function show(next: Popup | null) {
@@ -453,9 +494,35 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     patchView({ mode: next });
   }
 
-  function open(next: Entry, hash = '') {
-    if (busy) return;
+  function orderTabs(tabs: string[], pinned: string[]): { tabs: string[]; pinnedTabs: string[] } {
+    const uniq = [...new Set(tabs.filter(Boolean))].slice(0, MAX_TABS);
+    const pinSet = new Set(pinned.filter(p => uniq.includes(p)));
+    return {
+      tabs: [...uniq.filter(p => pinSet.has(p)), ...uniq.filter(p => !pinSet.has(p))],
+      pinnedTabs: [...pinSet],
+    };
+  }
+
+  function open(next: Entry, hash = '', options?: { newTab?: boolean; keepTabs?: boolean }) {
+    if (busy || next.kind === 'folder') return;
     setSelection([next.path]);
+    setOutlineTip(null);
+    if (!options?.keepTabs) {
+      const curTabs = view.tabs.length ? [...view.tabs] : (activePath ? [activePath] : []);
+      if (!curTabs.includes(next.path)) {
+        let nextTabs: string[];
+        if (options?.newTab || !curTabs.length || !activePath || pinnedSet.has(activePath)) {
+          nextTabs = [...curTabs, next.path];
+        } else {
+          const idx = curTabs.indexOf(activePath);
+          nextTabs = idx >= 0
+            ? [...curTabs.slice(0, idx), next.path, ...curTabs.slice(idx + 1)]
+            : [...curTabs, next.path];
+        }
+        const ordered = orderTabs(nextTabs, view.pinnedTabs);
+        patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs, lastPath: next.path }, true);
+      }
+    }
     if (next.path === activePath) {
       setAnchor(hash);
       if (hash) {
@@ -476,6 +543,86 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     setEntry(next);
     setFolder(next.parent);
     if (matchMedia('(max-width: 730px)').matches) setNav(false);
+  }
+
+  function clearActiveDocument() {
+    setError('');
+    setDraft(null);
+    setHeadings([]);
+    setBacklinks([]);
+    setEntry(null);
+    setOutlineTip(null);
+  }
+
+  function closeTab(targetPath: string) {
+    const list = openTabs.map(t => t.path);
+    const idx = list.indexOf(targetPath);
+    if (idx < 0) return;
+    const nextTabs = list.filter(p => p !== targetPath);
+    const nextPinned = view.pinnedTabs.filter(p => p !== targetPath);
+    if (targetPath === activePath) {
+      flushScroll();
+      void flushBeforeLeave();
+      const neighborPath = nextTabs[idx] ?? nextTabs[idx - 1] ?? '';
+      const neighbor = neighborPath ? entryByPath.get(neighborPath) : undefined;
+      patchView({ tabs: nextTabs, pinnedTabs: nextPinned, lastPath: neighbor?.path ?? '' }, true);
+      if (neighbor) open(neighbor, '', { keepTabs: true });
+      else clearActiveDocument();
+    } else {
+      patchView({ tabs: nextTabs, pinnedTabs: nextPinned }, true);
+    }
+  }
+
+  function closeOtherTabs(keepPath: string) {
+    const keepSet = new Set([keepPath, ...view.pinnedTabs]);
+    const nextTabs = openTabs.map(t => t.path).filter(p => keepSet.has(p));
+    const nextPinned = view.pinnedTabs.filter(p => keepSet.has(p));
+    patchView({ tabs: nextTabs, pinnedTabs: nextPinned, lastPath: keepPath }, true);
+    if (activePath !== keepPath) {
+      const target = entryByPath.get(keepPath);
+      if (target) open(target, '', { keepTabs: true });
+    }
+  }
+
+  function closeRightTabs(pivotPath: string) {
+    const list = openTabs.map(t => t.path);
+    const idx = list.indexOf(pivotPath);
+    if (idx < 0) return;
+    const nextTabs = list.filter((p, i) => i <= idx || pinnedSet.has(p));
+    const nextPinned = view.pinnedTabs.filter(p => nextTabs.includes(p));
+    const activeKept = nextTabs.includes(activePath);
+    patchView({ tabs: nextTabs, pinnedTabs: nextPinned, ...(activeKept ? {} : { lastPath: pivotPath }) }, true);
+    if (!activeKept) {
+      const target = entryByPath.get(pivotPath);
+      if (target) open(target, '', { keepTabs: true });
+    }
+  }
+
+  function closeAllTabs() {
+    flushScroll();
+    void flushBeforeLeave();
+    patchView({ tabs: [], pinnedTabs: [], lastPath: '' }, true);
+    clearActiveDocument();
+  }
+
+  function togglePinTab(targetPath: string) {
+    const nextPinned = pinnedSet.has(targetPath)
+      ? view.pinnedTabs.filter(p => p !== targetPath)
+      : [...view.pinnedTabs, targetPath];
+    const ordered = orderTabs(openTabs.map(t => t.path), nextPinned);
+    patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs }, true);
+  }
+
+  function cycleTab(delta: 1 | -1) {
+    if (openTabs.length < 2) return;
+    const idx = openTabs.findIndex(t => t.path === activePath);
+    const next = openTabs[(idx + delta + openTabs.length) % openTabs.length];
+    if (next) open(next, '', { keepTabs: true });
+  }
+
+  function revealFolderInSidebar(folderPath: string) {
+    setNav(true);
+    setRevealTarget(prev => ({ path: folderPath, seq: (prev?.seq ?? 0) + 1 }));
   }
   const switchModeRef = useRef(switchMode);
   switchModeRef.current = switchMode;
@@ -539,12 +686,14 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       if ('note' in result) {
         const note = result.note;
         void flushBeforeLeave();
-        setEntry({ path: note.path, parent, name: nameWithExtension, kind });
+        const createdEntry: Entry = { path: note.path, parent, name: nameWithExtension, kind };
+        const ordered = orderTabs([...openTabs.map(t => t.path), note.path], view.pinnedTabs);
+        setEntry(createdEntry);
         setFolder(parent);
         setSelection([note.path]);
         setDraft({ note, text: note.text });
         pendingScrollRef.current = 0;
-        patchView({ mode: kind === 'html' ? 'source' : 'live' });
+        patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs, lastPath: note.path, mode: kind === 'html' ? 'source' : 'live' });
         if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
         if (matchMedia('(max-width: 730px)').matches) setNav(false);
       } else setFolder(result.path);
@@ -559,15 +708,28 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     const proceed = () => {
       void mutation<MoveResult>('moveMany', { items }, result => {
         after?.();
+        const remap = (p: string) => {
+          for (const moved of result.moved) {
+            if (p === moved.path || p.startsWith(moved.path + '/')) {
+              return moved.destination + p.slice(moved.path.length);
+            }
+          }
+          return p;
+        };
+        const nextTabs = view.tabs.map(remap);
+        const nextPinned = view.pinnedTabs.map(remap);
         const current = entry;
+        let nextActivePath = activePath;
         for (const moved of result.moved) {
           if (!current) break;
           if (current.path === moved.path || current.path.startsWith(moved.path + '/')) {
             const nextPath = moved.destination + current.path.slice(moved.path.length);
+            nextActivePath = nextPath;
             setDraft(null);
             setEntry({ ...current, path: nextPath, name: nextPath.split('/').at(-1)!, parent: nextPath.split('/').slice(0, -1).join('/') });
           }
         }
+        patchView({ tabs: nextTabs, pinnedTabs: nextPinned, ...(nextActivePath ? { lastPath: nextActivePath } : {}) }, true);
         setSelection(result.moved.map(moved => moved.destination));
         const what = result.moved.length === 1 ? `「${result.moved[0].destination.split('/').at(-1)}」` : `${result.moved.length} 项`;
         const links = result.rewritten > 0 ? `，并更新了 ${result.files.length} 篇笔记里的 ${result.rewritten} 处链接` : '';
@@ -594,19 +756,29 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   async function confirmTrash() {
     const targets = popup?.kind === 'trash' ? popup.entries : [];
     if (!targets.length) return;
+    let remainingTabs = openTabs.map(t => t.path);
+    let remainingPinned = [...view.pinnedTabs];
+    let closedActive = false;
     for (const target of targets) {
       const containsOpen = activePath === target.path || activePath.startsWith(target.path + '/');
       await mutation('trash', { path: target.path }, () => {
+        remainingTabs = remainingTabs.filter(p => p !== target.path && !p.startsWith(target.path + '/'));
+        remainingPinned = remainingPinned.filter(p => p !== target.path && !p.startsWith(target.path + '/'));
         if (containsOpen) {
           clearDraft(activePath);
-          setEntry(null);
-          setDraft(null);
-          setHeadings([]);
-          patchView({ lastPath: '' }, true);
+          closedActive = true;
         }
         setFolder(target.parent);
       });
       setSelection(paths => paths.filter(path => path !== target.path && !path.startsWith(target.path + '/')));
+    }
+    if (closedActive) {
+      const fallback = remainingTabs[0] ? entryByPath.get(remainingTabs[0]) : undefined;
+      patchView({ tabs: remainingTabs, pinnedTabs: remainingPinned, lastPath: fallback?.path ?? '' }, true);
+      if (fallback) open(fallback, '', { keepTabs: true });
+      else clearActiveDocument();
+    } else if (remainingTabs.length !== openTabs.length) {
+      patchView({ tabs: remainingTabs, pinnedTabs: remainingPinned }, true);
     }
     setClipboard(current => current && current.paths.some(path => targets.some(target => target.path === path)) ? null : current);
   }
@@ -680,6 +852,9 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     const isFolder = single?.kind === 'folder';
     const isNote = single?.kind === 'markdown' || single?.kind === 'html';
     const groups: MenuGroups = [];
+    if (single && !isFolder) {
+      groups.push([{ id: 'open-new-tab', label: '在新标签页打开', icon: SquarePlus }]);
+    }
     if (isFolder) groups.push([{ id: 'new', label: '新建', icon: Plus, sub: newSub }]);
     groups.push([
       { id: 'cut', label: '剪切', icon: Scissors, shortcut: `${mod}X`, disabled: locked },
@@ -728,6 +903,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     }
     if (!first) return;
     switch (id) {
+      case 'open-new-tab': if (first && first.kind !== 'folder') open(first, '', { newTab: true }); return;
       case 'reveal': revealFile(first.path); return;
       case 'open-external': openFile(first.path); return;
       case 'ask-ai': askAboutNote(first.path); return;
@@ -874,17 +1050,33 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     el.setSelectionRange(lineStart, lineStart + indented.length);
   }
 
-  const shortcuts = useRef({ save, newNote: () => {}, toggleMode: () => {}, openSwitcher: () => {} });
+  const shortcuts = useRef({
+    save,
+    newNote: () => {},
+    toggleMode: () => {},
+    openSwitcher: () => {},
+    closeActiveTab: () => {},
+    nextTab: () => {},
+    prevTab: () => {},
+    toggleNav: () => {},
+  });
   shortcuts.current = {
     save,
     newNote: () => newEntry(),
     toggleMode: () => { if (opened) switchMode(mode === 'live' ? 'source' : 'live'); },
     openSwitcher: () => setSwitcher(true),
+    closeActiveTab: () => { if (activePath) closeTab(activePath); },
+    nextTab: () => cycleTab(1),
+    prevTab: () => cycleTab(-1),
+    toggleNav: () => setNav(v => !v),
   };
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
-      switch (event.key.toLowerCase()) {
+      const key = event.key.toLowerCase();
+      if (event.shiftKey && key === ']') { event.preventDefault(); shortcuts.current.nextTab(); return; }
+      if (event.shiftKey && key === '[') { event.preventDefault(); shortcuts.current.prevTab(); return; }
+      switch (key) {
         case 'k':
           event.preventDefault();
           setNav(true);
@@ -901,6 +1093,16 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         case 'o':
           event.preventDefault();
           shortcuts.current.openSwitcher();
+          break;
+        case 'w':
+          if (latest.current || document.querySelector('.notes-tab')) {
+            event.preventDefault();
+            shortcuts.current.closeActiveTab();
+          }
+          break;
+        case '\\':
+          event.preventDefault();
+          shortcuts.current.toggleNav();
           break;
         case '/':
           event.preventDefault();
@@ -919,7 +1121,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       <NotesTree tree={tree} sections={sections} selected={activePath} folder={folder}
         searchRef={searchRef} query={query} search={search} searching={searching} onQuery={setQuery}
         selection={selection} onSelection={setSelection}
-        onOpen={open} onFolder={setFolder}
+        onOpen={open} onOpenInNewTab={item => open(item, '', { newTab: true })} onFolder={setFolder}
+        revealTarget={revealTarget}
         expanded={view.expanded} onExpandedChange={expanded => patchView({ expanded })}
         creating={creating} onCreate={inlineCreate} onCancelCreating={() => setCreating(null)}
         renaming={renaming} onRename={renameEntry} onCancelRenaming={() => setRenaming(null)} onStartRename={target => setRenaming(target.path)}
@@ -935,12 +1138,22 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     </>}
     <section className="notes-content" aria-label="笔记阅读与编辑">
       <header className="notes-toolbar">
-        <TreeContextMenu groups={documentGroups()} onSelect={onDocumentMenu}>
-          <div className="breadcrumb">
-            <IconButton label={nav ? '收起目录' : '展开目录'} aria-pressed={nav} onClick={() => setNav(!nav)}><PanelLeft size="calc(var(--icon-md) + 1px)" /></IconButton>
-            <Breadcrumb path={activePath} />
-          </div>
-        </TreeContextMenu>
+        <IconButton label={nav ? '收起目录' : '展开目录'} aria-pressed={nav} onClick={() => setNav(!nav)}><PanelLeft size="calc(var(--icon-md) + 1px)" /></IconButton>
+        <TabBar
+          tabs={openTabs}
+          activePath={activePath}
+          pinnedTabs={pinnedSet}
+          dirtyPath={dirty ? activePath : ''}
+          onSelect={item => open(item, '', { keepTabs: true })}
+          onClose={closeTab}
+          onCloseOthers={closeOtherTabs}
+          onCloseRight={closeRightTabs}
+          onCloseAll={closeAllTabs}
+          onTogglePin={togglePinTab}
+          onNewNote={() => newEntry(undefined, 'markdown')}
+          onReveal={revealFile}
+          onCopyRelativePath={p => { if (copyPlainText(p)) setToast('已复制相对路径'); }}
+        />
         <div className="toolbar-actions">
           {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => patchView({ outline: !outline })}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
           <ThemeMenu selected={appearance.theme} onChange={theme => applyAppearance({ theme })} />
@@ -949,6 +1162,13 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           </MoreMenu>
         </div>
       </header>
+      {activePath && (
+        <TreeContextMenu groups={documentGroups()} onSelect={onDocumentMenu}>
+          <div className="notes-breadcrumb-bar">
+            <Breadcrumb path={activePath} onRevealFolder={revealFolderInSidebar} />
+          </div>
+        </TreeContextMenu>
+      )}
       {(error || treeError) && <div className="error-strip" role="alert"><span>{error || treeError}</span>
         {treeError && <button type="button" onClick={() => setRefresh(value => value + 1)}>重试</button>}
         <IconButton label="关闭提示" onClick={() => { setError(''); setTreeError(''); }}><X size="var(--icon-sm)" /></IconButton>
@@ -1044,28 +1264,48 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
             </button>
             <IconButton label="收起大纲" onClick={() => patchView({ outline: false })}><X size="calc(var(--icon-xs) + 1px)" /></IconButton>
           </div>
-          <div className="outline-content" role="tabpanel">
-            {outlineTab === 'outline' ? (headings.length ? <nav className="outline-nav" aria-label="大纲">{headings.map(heading => <button className="pane-row outline-row" type="button"
-              key={heading.id} title={heading.text} data-level={heading.level} data-current={anchor === heading.id || undefined}
+          <div className="outline-content" role="tabpanel" onScroll={() => setOutlineTip(null)}>
+            {outlineTab === 'outline' ? (headings.length ? <nav className="outline-nav" aria-label="大纲">{headings.map((heading, idx) => <button className="pane-row outline-row" type="button"
+              key={heading.id} data-level={heading.level} data-current={anchor === heading.id || undefined}
               aria-current={anchor === heading.id ? 'location' : undefined}
               style={{ paddingInlineStart: (heading.level - 1) * 10 + 10 }}
+              onMouseEnter={(e) => {
+                const span = e.currentTarget.querySelector('span');
+                if (!span || span.scrollWidth <= span.clientWidth + 1) { setOutlineTip(null); return; }
+                const rect = e.currentTarget.getBoundingClientRect();
+                setOutlineTip({ text: heading.text, top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 8 });
+              }}
+              onMouseLeave={() => setOutlineTip(null)}
               onClick={() => {
+                setOutlineTip(null);
                 setAnchor(heading.id);
+                const targetIdx = heading.index ?? idx;
                 if (mode === 'source') {
                   pendingJumpRef.current = heading.id;
                   switchMode('live');
                 } else {
-                  requestAnimationFrame(() => scrollHeadingIntoView(heading.id));
+                  scrollHeadingIntoView(heading.id, targetIdx);
                 }
               }}><span>{heading.text}</span></button>)}</nav>
               : <p className="outline-empty">此笔记暂无标题小节</p>)
               : (backlinks.length ? <nav className="outline-backlinks" aria-label="反向链接">{backlinks.map(item =>
-                <button className="pane-row outline-row" type="button" key={item.path} title={item.path} onClick={() => open(item)}>
+                <button className="pane-row outline-row" type="button" key={item.path}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setOutlineTip({ text: item.path, top: rect.top + rect.height / 2, right: window.innerWidth - rect.left + 8 });
+                  }}
+                  onMouseLeave={() => setOutlineTip(null)}
+                  onClick={() => { setOutlineTip(null); open(item); }}>
                   <FileText size="var(--icon-sm)" aria-hidden="true" />
                   <span>{label(item.name)}</span>
                 </button>)}</nav>
                 : <p className="outline-empty">暂无其他笔记引用</p>)}
           </div>
+          {outlineTip && (
+            <div className="outline-hover-tooltip" role="tooltip" style={{ top: outlineTip.top, right: outlineTip.right }}>
+              {outlineTip.text}
+            </div>
+          )}
         </ResizableOutline>}
       </div>
     </section>

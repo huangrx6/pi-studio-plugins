@@ -10,7 +10,7 @@ export function IconButton({ label, className = '', children, ...props }: IconBu
   </button>;
 }
 
-export function Breadcrumb({ path }: { path: string }) {
+export function Breadcrumb({ path, onRevealFolder }: { path: string; onRevealFolder?: (folderPath: string) => void }) {
   const pieces = path ? path.split('/') : [];
   const text = pieces.map((part, index) => index === pieces.length - 1 ? label(part) : part);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -38,14 +38,29 @@ export function Breadcrumb({ path }: { path: string }) {
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, []);
 
-  const ordinary = text.map((part, index) => <span key={index} className="breadcrumb-part">
-    {index > 0 && <ChevronRight size="calc(var(--icon-xs) + 1px)" aria-hidden="true" />}
-    <span>{part}</span>
-  </span>);
+  const folderPathAt = (index: number) => pieces.slice(0, index + 1).join('/');
+
+  const renderPart = (part: string, index: number, interactive: boolean) => {
+    const isLast = index === pieces.length - 1;
+    return <span key={index} className="breadcrumb-part">
+      {index > 0 && <ChevronRight size="calc(var(--icon-xs) + 1px)" aria-hidden="true" />}
+      {!isLast && interactive && onRevealFolder ? (
+        <button type="button" className="breadcrumb-seg-btn" title={`在目录中定位「${folderPathAt(index)}」`}
+          onClick={() => onRevealFolder(folderPathAt(index))}>
+          {part}
+        </button>
+      ) : (
+        <span title={isLast ? pieces[pieces.length - 1] : part}>{part}</span>
+      )}
+    </span>;
+  };
+
+  const measureParts = text.map((part, index) => renderPart(part, index, false));
+  const ordinary = text.map((part, index) => renderPart(part, index, true));
 
   if (!pieces.length) return null;
   return <div className="breadcrumb-track" ref={trackRef} title={pieces.join(' / ')} data-compact={compact}>
-    <div className="breadcrumb-measure" ref={measureRef} aria-hidden="true">{ordinary}</div>
+    <div className="breadcrumb-measure" ref={measureRef} aria-hidden="true">{measureParts}</div>
     <nav className="breadcrumb-visible" aria-label="当前文件路径">
       {compact ? <>
         {pieces.length > 2 && ordinary[0]}
@@ -60,9 +75,18 @@ export function Breadcrumb({ path }: { path: string }) {
           }}>
             <summary aria-label="查看完整路径" title="查看完整路径">…</summary>
             <ol aria-label="完整路径">
-              {pieces.map((part, index) => <li key={index}>
-                {index > 0 && <ChevronRight size="var(--icon-xs)" aria-hidden="true" />}<span>{part}</span>
-              </li>)}
+              {pieces.map((part, index) => {
+                const isLast = index === pieces.length - 1;
+                return <li key={index}>
+                  {index > 0 && <ChevronRight size="var(--icon-xs)" aria-hidden="true" />}
+                  {!isLast && onRevealFolder ? (
+                    <button type="button" className="breadcrumb-seg-btn" onClick={() => {
+                      if (foldRef.current) foldRef.current.open = false;
+                      onRevealFolder(folderPathAt(index));
+                    }}>{part}</button>
+                  ) : <span>{isLast ? label(part) : part}</span>}
+                </li>;
+              })}
             </ol>
           </details>
         </span>

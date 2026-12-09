@@ -8,15 +8,16 @@ import { splitFrontmatter } from '../src/notes-library-ui/frontmatter.ts';
 import { mergeScroll, normalizeView, scrollKey } from '../src/notes-library-ui/viewState.ts';
 
 test('normalizeView coerces malformed snapshots to defaults and mergeScroll keeps the 200 most-recent entries', () => {
-  const defaults = { lastPath: '', mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null };
+  const defaults = { lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null };
   assert.deepEqual(normalizeView(undefined), defaults);
   assert.deepEqual(normalizeView('garbage'), defaults);
   assert.deepEqual(
     normalizeView({
-      lastPath: 'a.md', mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x', 'x', 3],
+      lastPath: 'a.md', tabs: ['a.md', 'b.md', 'a.md', 42], pinnedTabs: ['a.md', 'ghost.md'],
+      mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x', 'x', 3],
       scroll: { 'live:a.md': 50, bad: 'x', neg: -1 }, sidebarWidth: 300.4,
     }),
-    { lastPath: 'a.md', mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x'], scroll: { 'live:a.md': 50 }, sidebarWidth: 300 },
+    { lastPath: 'a.md', tabs: ['a.md', 'b.md'], pinnedTabs: ['a.md'], mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x'], scroll: { 'live:a.md': 50 }, sidebarWidth: 300 },
   );
   assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).mode, 'live');
   assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).outlineTab, 'outline');
@@ -48,15 +49,18 @@ test('view state persists to view.json, validates patches, prunes scroll entries
 
   const store = await openNotesStore(dataDir);
   assert.deepEqual(store.readView(), {
-    lastPath: '', mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
+    lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
   });
   await store.bind(root);
 
   const saved = await store.setView({
-    lastPath: '01 Projects/b.md', mode: 'source', outline: true, outlineTab: 'backlinks',
+    lastPath: '01 Projects/b.md', tabs: ['a.md', '01 Projects/b.md'], pinnedTabs: ['a.md'],
+    mode: 'source', outline: true, outlineTab: 'backlinks',
     expanded: ['01 Projects'], scroll: { 'live:a.md': 120 }, sidebarWidth: 300,
   });
   assert.equal(saved.lastPath, '01 Projects/b.md');
+  assert.deepEqual(saved.tabs, ['a.md', '01 Projects/b.md']);
+  assert.deepEqual(saved.pinnedTabs, ['a.md']);
   assert.equal(saved.mode, 'source');
   assert.equal(saved.outlineTab, 'backlinks');
   assert.deepEqual(saved.expanded, ['01 Projects']);
@@ -108,6 +112,8 @@ test('view state persists to view.json, validates patches, prunes scroll entries
   await store.bind(root2);
   const rebound = store.readView();
   assert.equal(rebound.lastPath, '');
+  assert.deepEqual(rebound.tabs, []);
+  assert.deepEqual(rebound.pinnedTabs, []);
   assert.equal(rebound.expanded, null);
   assert.deepEqual(rebound.scroll, {});
   assert.equal(rebound.mode, 'source');

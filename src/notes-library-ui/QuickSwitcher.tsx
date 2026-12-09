@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileText, Search } from 'lucide-react';
-import { label, splitDisplayName, type Entry } from './bridge';
+import { Code2, FileSpreadsheet, FileText, FileType2, Image, Presentation, Search } from 'lucide-react';
+import { label, type Entry } from './bridge';
+
+const SWITCHER_ICONS = {
+  markdown: FileText,
+  html: Code2,
+  image: Image,
+  pdf: FileText,
+  spreadsheet: FileSpreadsheet,
+  docx: FileType2,
+  pptx: Presentation,
+};
 
 /** Subsequence match with a bias for contiguous, early and filename hits. Returns -1 when `query` does not match. */
 export function fuzzyScore(query: string, candidate: string): number {
@@ -84,10 +94,12 @@ export function QuickSwitcher({ entries, onOpen, onClose }: {
               onPointerMove={() => { if (index !== active) setActive(index); }}
               onClick={() => choose(entry)}
             >
-              <FileText size="var(--icon-sm)" aria-hidden="true" />
               {(() => {
-                const { stem, ext } = splitDisplayName(entry.name);
-                return <span className="switcher-title"><span className="entry-stem">{stem}</span>{ext && <span className="entry-ext">{ext}</span>}</span>;
+                const Icon = SWITCHER_ICONS[entry.kind as keyof typeof SWITCHER_ICONS] || FileText;
+                return <>
+                  <Icon size="var(--icon-sm)" className="tree-icon" data-file-kind={entry.kind} aria-hidden="true" />
+                  <span className="switcher-title" title={entry.name}>{label(entry.name)}</span>
+                </>;
               })()}
               <span className="switcher-path">{entry.parent.replaceAll('/', ' / ') || '根目录'}</span>
             </li>

@@ -6,7 +6,7 @@ import { message, type Entry } from './bridge';
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'));
 
-export type Heading = { id: string; text: string; level: number };
+export type Heading = { id: string; text: string; level: number; index?: number };
 
 export function fields(text: string) {
   const match = text.match(/^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);

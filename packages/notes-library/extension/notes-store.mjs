@@ -185,10 +185,11 @@ async function replaceFile(file, content, mode, check = async () => true) {
 // ---- View state (persisted to view.json; localStorage is unavailable inside the sandboxed iframe) ----
 const MAX_VIEW_FILE = 256 * 1024;
 const MAX_SCROLL_ENTRIES = 200;
+const MAX_TABS = 50;
 const VIEW_MODES = new Set(['live', 'source']);
 const VIEW_TABS = new Set(['outline', 'backlinks']);
 const VIEW_DEFAULTS = Object.freeze({
-  lastPath: '', mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
+  lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
 });
 
 function isPlainObject(value) {
@@ -207,6 +208,19 @@ function normalizeView(raw) {
   const source = isPlainObject(raw) ? raw : {};
   const next = { ...VIEW_DEFAULTS, scroll: {} };
   next.lastPath = viewText(source.lastPath ?? '', '路径');
+  if (source.tabs !== undefined) {
+    if (!Array.isArray(source.tabs) || source.tabs.length > MAX_TABS) throw new NotesError('标签页列表无效。');
+    next.tabs = [...new Set(source.tabs.map(item => viewText(item, '标签页路径')).filter(Boolean))];
+  } else {
+    next.tabs = [];
+  }
+  const tabSet = new Set(next.tabs);
+  if (source.pinnedTabs !== undefined) {
+    if (!Array.isArray(source.pinnedTabs) || source.pinnedTabs.length > MAX_TABS) throw new NotesError('固定标签页无效。');
+    next.pinnedTabs = [...new Set(source.pinnedTabs.map(item => viewText(item, '固定标签页')).filter(item => tabSet.has(item)))];
+  } else {
+    next.pinnedTabs = [];
+  }
   if (source.mode !== undefined && !VIEW_MODES.has(source.mode)) throw new NotesError('视图模式无效。');
   next.mode = source.mode ?? next.mode;
   if (source.outline !== undefined && typeof source.outline !== 'boolean') throw new NotesError('大纲开关无效。');
@@ -456,7 +470,13 @@ export async function openNotesStore(dataDirectory) {
   }
   function viewAppearance() { return { ...appearance }; }
   function readView() {
-    return { ...view, scroll: { ...view.scroll }, expanded: view.expanded ? [...view.expanded] : null };
+    return {
+      ...view,
+      tabs: [...(view.tabs ?? [])],
+      pinnedTabs: [...(view.pinnedTabs ?? [])],
+      scroll: { ...view.scroll },
+      expanded: view.expanded ? [...view.expanded] : null,
+    };
   }
   function setView(patch) {
     return change(async () => {

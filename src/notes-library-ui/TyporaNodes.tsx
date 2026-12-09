@@ -1141,6 +1141,55 @@ export function createTyporaWikiEmbed(renderContextRef: { current: TyporaRenderC
   });
 }
 
+export function headingSlug(text: string, seen: Map<string, number>): string {
+  const base = text.toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-') || 'section';
+  const count = (seen.get(base) ?? 0) + 1;
+  seen.set(base, count);
+  return count > 1 ? `${base}-${count}` : base;
+}
+
+const HEADING_IDS_KEY = new PluginKey('typoraHeadingIds');
+
+/**
+ * Keeps deterministic `id` and `data-heading-idx` attributes on every rendered heading node
+ * via ProseMirror decorations so outline clicks and scroll-spy always find the exact DOM node.
+ */
+export function createTyporaHeadingIds() {
+  return Extension.create({
+    name: 'typoraHeadingIds',
+    addProseMirrorPlugins() {
+      return [
+        new Plugin({
+          key: HEADING_IDS_KEY,
+          props: {
+            decorations(state) {
+              const decos: Decoration[] = [];
+              const seen = new Map<string, number>();
+              let idx = 0;
+              state.doc.descendants((node, pos) => {
+                if (node.type.name === 'heading') {
+                  const text = node.textContent.trim();
+                  if (!text) return;
+                  const id = headingSlug(text, seen);
+                  decos.push(Decoration.node(pos, pos + node.nodeSize, {
+                    id,
+                    'data-heading-idx': String(idx),
+                  }));
+                  idx += 1;
+                }
+              });
+              return DecorationSet.create(state.doc, decos);
+            },
+          },
+        }),
+      ];
+    },
+  });
+}
+
 const ACTIVE_SYNTAX_KEY = new PluginKey<{ focused: boolean }>('typoraActiveSyntax');
 
 const INLINE_MARK_DELIMITERS: ReadonlyArray<{

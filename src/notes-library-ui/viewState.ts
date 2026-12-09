@@ -9,6 +9,8 @@ export type OutlineTab = 'outline' | 'backlinks';
 
 export type ViewState = {
   lastPath: string;
+  tabs: string[];
+  pinnedTabs: string[];
   mode: ViewMode;
   outline: boolean;
   outlineTab: OutlineTab;
@@ -21,9 +23,12 @@ export type ViewState = {
 export type ViewPatch = Partial<Omit<ViewState, 'scroll'>> & { scroll?: Record<string, number> };
 
 export const MAX_SCROLL_ENTRIES = 200;
+export const MAX_TABS = 50;
 
 export const DEFAULT_VIEW_STATE: Readonly<ViewState> = Object.freeze({
   lastPath: '',
+  tabs: [],
+  pinnedTabs: [],
   mode: 'live',
   outline: false,
   outlineTab: 'outline',
@@ -46,8 +51,17 @@ export function normalizeView(raw: unknown): ViewState {
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0) scroll[key] = value;
     }
   }
+  const tabs = Array.isArray(source.tabs)
+    ? [...new Set(source.tabs.filter((item): item is string => typeof item === 'string' && Boolean(item)))].slice(0, MAX_TABS)
+    : [];
+  const tabSet = new Set(tabs);
+  const pinnedTabs = Array.isArray(source.pinnedTabs)
+    ? [...new Set(source.pinnedTabs.filter((item): item is string => typeof item === 'string' && tabSet.has(item)))]
+    : [];
   return {
     lastPath: text(source.lastPath, DEFAULT_VIEW_STATE.lastPath),
+    tabs,
+    pinnedTabs,
     mode: source.mode === 'source' ? 'source' : 'live',
     outline: source.outline === true,
     outlineTab: source.outlineTab === 'backlinks' ? 'backlinks' : 'outline',

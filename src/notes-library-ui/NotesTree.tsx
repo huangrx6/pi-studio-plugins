@@ -6,7 +6,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
 import { dropTargetForExternal } from '@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external';
-import { label, setDraggedEntries, splitDisplayName, type Entry, type Search, type SearchHit, type Section, type Tree } from './bridge';
+import { label, setDraggedEntries, type Entry, type Search, type SearchHit, type Section, type Tree } from './bridge';
 import { primaryModifier } from './viewState';
 import { ResizableSidebar } from './ResizableOutline';
 import { IconButton } from './Toolbar';
@@ -137,7 +137,9 @@ export function NotesTree(props: {
   selection: string[];
   onSelection: (paths: string[]) => void;
   onOpen: (entry: Entry) => void;
+  onOpenInNewTab: (entry: Entry) => void;
   onFolder: (folder: string) => void;
+  revealTarget?: { path: string; seq: number } | null;
   expanded: string[] | null;
   onExpandedChange: (expanded: string[]) => void;
   creating: Creating | null;
@@ -294,10 +296,36 @@ export function NotesTree(props: {
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
   });
+  // Only scroll to the active note when `selected` actually changes — NEVER when expanding/collapsing other folders.
+  const lastScrolledSelectedRef = useRef('');
+  const indexOfPathRef = useRef(indexOfPath);
+  indexOfPathRef.current = indexOfPath;
   useEffect(() => {
-    const index = indexOfPath.get(selected);
-    if (index !== undefined) virtualizer.scrollToIndex(index, { align: 'auto' });
-  }, [selected, indexOfPath, virtualizer]);
+    if (!selected) { lastScrolledSelectedRef.current = ''; return; }
+    if (selected === lastScrolledSelectedRef.current) return;
+    const index = indexOfPathRef.current.get(selected);
+    if (index !== undefined) {
+      lastScrolledSelectedRef.current = selected;
+      virtualizer.scrollToIndex(index, { align: 'auto' });
+    }
+  }, [selected, virtualizer]);
+  // Explicit folder reveal (e.g. clicking a parent folder segment in the breadcrumb).
+  useEffect(() => {
+    const target = props.revealTarget;
+    if (!target?.path) return;
+    const segments = target.path.split('/');
+    const toExpand = segments.map((_part, i) => segments.slice(0, i + 1).join('/'));
+    if (!toExpand.every(p => expandedRef.current.has(p))) {
+      commitExpanded(new Set([...expandedRef.current, ...toExpand]));
+    }
+    requestAnimationFrame(() => {
+      const idx = indexOfPathRef.current.get(target.path);
+      if (idx !== undefined) {
+        setFocusPath(target.path);
+        virtualizer.scrollToIndex(idx, { align: 'center' });
+      }
+    });
+  }, [props.revealTarget, virtualizer]);
 
   // Root drop target (move to library root) + external files dropped anywhere in the sidebar.
   useEffect(() => {
@@ -479,15 +507,13 @@ export function NotesTree(props: {
       : FILE_ICONS[entry.kind as keyof typeof FILE_ICONS];
     const [, prefix, sectionName] = entry.section ? /^(\d+[\s._-]+)(.*)$/.exec(entry.name) ?? [] : [];
     if (renaming === entry.path) {
-      const display = label(entry.name);
-      const { stem } = splitDisplayName(entry.name, isFolder);
       return <input
         className="tree-inline-input"
         autoFocus
         aria-label="重命名"
-        defaultValue={display}
+        defaultValue={label(entry.name)}
         spellCheck={false}
-        onFocus={event => event.currentTarget.setSelectionRange(0, stem.length)}
+        onFocus={event => event.currentTarget.select()}
         onClick={event => event.stopPropagation()}
         onKeyDown={event => onInlineKeyDown(event,
           value => props.onRename(entry, value.trim() || entry.name),
@@ -500,14 +526,12 @@ export function NotesTree(props: {
     }
     const count = entry.path === inbox && pending > 0 ? pending
       : isFolder && !entry.parent && entry.path !== inbox ? folderCounts.get(entry.path) ?? 0 : 0;
-    const { stem, ext } = splitDisplayName(entry.name, isFolder);
     return <>
       {isFolder && <span className="tree-caret"><ChevronRight size="var(--icon-xs)" /></span>}
-      <Icon size="var(--icon-sm)" className="tree-icon" />
+      <Icon size="var(--icon-sm)" className="tree-icon" data-file-kind={isFolder ? undefined : entry.kind} />
       <span className="entry-name" title={entry.name}>
         {prefix && <span className="section-prefix">{prefix}</span>}
-        <span className="entry-stem">{sectionName || stem}</span>
-        {!sectionName && ext && <span className="entry-ext">{ext}</span>}
+        {sectionName || label(entry.name)}
       </span>
       {count > 0 && <span className={entry.path === inbox ? 'inbox-count' : 'section-count'} data-warm={entry.path === inbox && pending >= 10 || undefined}>{count}</span>}
       <span className="tree-row-actions">
@@ -602,10 +626,7 @@ export function NotesTree(props: {
                 onClick={event => onRowClick(event, hit)}
                 onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); props.onOpen(hit); } }}
               >
-                {(() => {
-                  const { stem, ext } = splitDisplayName(hit.name);
-                  return <span className="search-hit-title"><span className="entry-stem">{stem}</span>{ext && <span className="entry-ext">{ext}</span>}</span>;
-                })()}
+                <span className="search-hit-title" title={hit.name}>{label(hit.name)}</span>
                 {hit.parent && <small>{hit.parent.replaceAll('/', ' / ')}</small>}
                 {hit.excerpt && <small className="search-excerpt"><Highlighted text={hit.excerpt} hits={hit.hits ?? []} /></small>}
                 {typeof hit.matchCount === 'number' && hit.matchCount > 1 && <small className="search-count">{hit.matchCount} 处</small>}
@@ -651,6 +672,12 @@ export function NotesTree(props: {
                 data-external-drop={externalOver && externalFolder === path || undefined}
                 style={{ ...style, ...guides(depth), paddingInlineStart: (entry.kind === 'folder' ? 8 : 14) + Math.min(depth, 10) * 14 }}
                 onClick={event => { scrollRef.current?.focus({ preventScroll: true }); onRowClick(event, entry); }}
+                onAuxClick={event => {
+                  if (event.button === 1 && entry.kind !== 'folder') {
+                    event.preventDefault();
+                    props.onOpenInNewTab(entry);
+                  }
+                }}
               >
                 {rowContent(row)}
               </TreeRow>;

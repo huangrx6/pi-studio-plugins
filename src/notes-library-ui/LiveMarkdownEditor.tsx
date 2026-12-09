@@ -20,9 +20,11 @@ import { ImageLightbox } from './ImageLightbox';
 import {
   createTyporaActiveSyntax,
   createTyporaCodeBlock,
+  createTyporaHeadingIds,
   createTyporaImage,
   createTyporaInlineMath,
   createTyporaWikiEmbed,
+  headingSlug,
   normalizeDisplayMathForEditor,
   restoreDisplayMathFromEditor,
   type TyporaRenderContext,
@@ -256,31 +258,17 @@ function filterSlashItems(query: string): SlashItem[] {
   );
 }
 
-function headingSlug(text: string, seen: Map<string, number>): string {
-  const base = text.toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}\s_-]/gu, '')
-    .trim()
-    .replace(/\s+/g, '-') || 'section';
-  const count = (seen.get(base) ?? 0) + 1;
-  seen.set(base, count);
-  return count > 1 ? `${base}-${count}` : base;
-}
-
 function syncHeadingsFromEditor(editor: Editor, onHeadings: (headings: Heading[]) => void) {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
-  editor.state.doc.descendants((node, pos) => {
+  let index = 0;
+  editor.state.doc.descendants((node) => {
     if (node.type.name === 'heading') {
       const text = node.textContent.trim();
       if (!text) return;
       const id = headingSlug(text, seen);
-      headings.push({ id, text, level: Number(node.attrs.level) || 1 });
-      try {
-        const dom = editor.view.nodeDOM(pos);
-        if (dom instanceof HTMLElement) dom.id = id;
-      } catch {
-        // View may not be mounted yet during initial construction.
-      }
+      headings.push({ id, text, level: Number(node.attrs.level) || 1, index });
+      index += 1;
     }
   });
   onHeadings(headings);
@@ -463,6 +451,7 @@ export function LiveMarkdownEditor({
     }),
     createTyporaCodeBlock(renderContextRef),
     createTyporaInlineMath(),
+    createTyporaHeadingIds(),
     createTyporaActiveSyntax(),
     TaskList,
     TaskItem.configure({ nested: true }),

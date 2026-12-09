@@ -113,18 +113,11 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Display label: hide only Markdown extensions; keep `.html`, `.pdf`, `.docx`, `.xlsx`, etc. visible. */
-export function label(name: string) {
-  return name.replace(/\.(?:md|markdown)$/i, '');
-}
+const KNOWN_FILE_EXT_RE = /\.(?:md|markdown|html?|pdf|xlsx|xls|csv|docx|pptx|png|gif|jpe?g|webp|avif|svg)$/i;
 
-/** Split a filename into stem + visible extension (empty ext for folders and Markdown files). */
-export function splitDisplayName(name: string, isFolder = false): { stem: string; ext: string } {
-  if (isFolder) return { stem: name, ext: '' };
-  const clean = label(name);
-  const dot = clean.lastIndexOf('.');
-  if (dot <= 0) return { stem: clean, ext: '' };
-  return { stem: clean.slice(0, dot), ext: clean.slice(dot) };
+/** Clean display label: hides known file extensions because icons already distinguish file types. */
+export function label(name: string) {
+  return name.replace(KNOWN_FILE_EXT_RE, '');
 }
 
 /** Document stem without `.md` / `.markdown` / `.html` / `.htm`, used for wikilink lookup. */
