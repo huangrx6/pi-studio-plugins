@@ -26,8 +26,7 @@ body {
 button, input, textarea { color: inherit; font: inherit; }
 button { border: 0; background: transparent; cursor: pointer; }
 button:disabled { cursor: default; opacity: .5; }
-button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible,
-[role="separator"]:focus-visible {
+button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--focus-color) 80%, transparent);
   outline-offset: 1px;
 }
@@ -240,8 +239,9 @@ svg { flex: none; }
   width: 9px;
   cursor: col-resize;
   touch-action: none;
-  outline-offset: -2px;
+  outline: none;
 }
+.sidebar-resizer:focus-visible { outline: none; }
 .sidebar-resizer:is(:hover, :focus-visible, [data-dragging="true"])::before {
   content: '';
   position: absolute;
@@ -1094,8 +1094,9 @@ kbd {
   width: 9px;
   cursor: col-resize;
   touch-action: none;
-  outline-offset: -2px;
+  outline: none;
 }
+.outline-resizer:focus-visible { outline: none; }
 .outline-resizer:is(:hover, :focus-visible, [data-dragging="true"])::before {
   content: '';
   position: absolute;

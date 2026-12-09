@@ -13,7 +13,7 @@ Pi Studio 桌面端已默认内置该 HTTPS 源（`官方精选`）。任何合�
 | --- | --- | --- | --- | --- | --- |
 | **规范化开发流** | `studio.workflow` | `1.0.1` | `/workflow` | 8 | Dify 风格拖拽式研发流程编排、节点契约校验、人类拍板门禁物理隔离、跨会话轻量挂载（未挂载 0 Token / 已挂载 <= 180 Tokens）与 1-2-3 领导汇报视图及单页 HTML 导出。 |
 | **任务看板** | `studio.task-board` | `2.1.8` | `/taskboard` | 7 | 跨工作区全局任务看板，支持分列独立滚动、多项目标签关联、进展时间线、归档恢复与 AI 日报/周报梳理。 |
-| **知识库** | `studio.notes-library` | `1.7.10` | `/notes` | 4 | 本地优先 PARA 知识库工作台，内置 Typora 风格实时编辑器（支持 `90 Assets` 与 `![[...]]` 嵌入、导出 PDF/HTML、Mermaid/公式点击即改）、虚拟化目录树与事务型链接改写、PDF/Excel/CSV/Word/PPT/图片全格式内联编辑与 AI 检索写入。 |
+| **知识库** | `studio.notes-library` | `1.7.11` | `/notes` | 4 | 本地优先 PARA 知识库工作台，内置 Typora 风格实时编辑器（支持 `90 Assets` 与 `![[...]]` 嵌入、导出 PDF/HTML、Mermaid/公式点击即改）、虚拟化目录树与事务型链接改写、PDF/Excel/CSV/Word/PPT/图片全格式内联编辑与 AI 检索写入。 |
 | **Excalidraw** | `studio.excalidraw` | `2.2.0` | `/excalidraw` | 2 | 独立实时白板与架构绘图工作台，支持 7 类技术图（含原生时序图与多阶段零交叉流程）、防拖动正交路由、对话逐笔绘图、手动画布编辑与本地导出。 |
 
 ## 架构与安全边界
