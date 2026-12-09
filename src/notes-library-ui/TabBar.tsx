@@ -46,11 +46,13 @@ export function TabBar({
   onReveal: (path: string) => void;
   onCopyRelativePath: (path: string) => void;
 }) {
+  const barRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const [menuPath, setMenuPath] = useState('');
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const mod = primaryModifier();
+  const hasTabs = tabs.length > 0;
 
   function syncScrollHints() {
     const el = stripRef.current;
@@ -78,21 +80,25 @@ export function TabBar({
     }
   }, [activePath, tabs.length]);
 
-  // Native non-passive wheel listener so vertical mouse wheel scrolls tabs horizontally smoothly
+  // Native non-passive wheel listener: re-binds whenever tabs transition from empty -> non-empty
   useEffect(() => {
-    const el = stripRef.current;
-    if (!el) return;
+    const bar = barRef.current;
+    if (!hasTabs || !bar) return;
     const onWheel = (event: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth) return;
-      const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+      const el = stripRef.current;
+      if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+      const scale = event.deltaMode === 1 ? 28 : event.deltaMode === 2 ? el.clientWidth : 1;
+      const dx = event.deltaX * scale;
+      const dy = event.deltaY * scale;
+      const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
       if (!delta) return;
       event.preventDefault();
       el.scrollLeft += delta;
       syncScrollHints();
     };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
+    bar.addEventListener('wheel', onWheel, { passive: false });
+    return () => bar.removeEventListener('wheel', onWheel);
+  }, [hasTabs]);
 
   if (!tabs.length) {
     return <div className="notes-tabbar is-empty" />;
@@ -132,7 +138,7 @@ export function TabBar({
   }
 
   return (
-    <div className="notes-tabbar" data-scroll-left={canScrollLeft || undefined} data-scroll-right={canScrollRight || undefined}>
+    <div ref={barRef} className="notes-tabbar" data-scroll-left={canScrollLeft || undefined} data-scroll-right={canScrollRight || undefined}>
       <TreeContextMenu groups={menuGroups} onSelect={handleMenuSelect}>
         <div
           ref={stripRef}
