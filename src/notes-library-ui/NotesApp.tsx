@@ -1,48 +1,45 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
-  Check, Code2, Copy, ExternalLink, Eye, FileText, Folder, FolderOpen,
-  ListTree, MoreHorizontal, PanelLeft, PenLine, RefreshCw, Sparkles, X,
+  Check, ChevronsDownUp, ClipboardCopy, ClipboardPaste, Code2, Copy, CopyPlus, Download, ExternalLink, Eye, FileDown, FilePlus2,
+  FileText, FolderInput, FolderOpen, FolderPlus, FolderSearch, Link2, ListTree, MoreHorizontal, Pencil, Plus, PanelLeft, RefreshCw, Scissors,
+  Search, Settings2, Sparkles, Trash2, X,
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
-  askAboutNote, label, message, notePath, request, retry, useBridge,
-  type Entry, type Library, type Note, type Save, type Search, type Section, type Tree,
+  askAboutNote, fileManagerName, label, message, notePath, request, retry, useBridge,
+  type Entry, type Library, type Note, type Save, type Search as SearchResult, type Section, type Tree,
 } from './bridge';
 import { DEFAULT_APPEARANCE, notesTheme, type Appearance, type Scheme } from './appearance';
 import { AttachmentReader, HtmlReader, type Heading } from './Reader';
 import { LiveMarkdownEditor } from './LiveMarkdownEditor';
-import { EntryContextMenu, type ContextMenuState, type EntryMenuAction } from './ContextMenu';
-import { NotesTree } from './NotesTree';
-import { Modal, MoveEntry, NewEntry, type CreateKind } from './NotesDialogs';
+import { buildExportHtml } from './export-markdown';
+import { MoreMenu, TreeContextMenu, type MenuGroups, type MenuLeaf } from './Menus';
+import { NotesTree, type CreateKind } from './NotesTree';
+import { Modal, MoveEntry } from './NotesDialogs';
+import { QuickSwitcher } from './QuickSwitcher';
 import { Breadcrumb, IconButton, ThemeMenu } from './Toolbar';
 import { ResizableOutline, SIDEBAR_BOUNDS } from './ResizableOutline';
+import {
+  mergeScroll, normalizeView, primaryModifier, scrollKey,
+  type ViewMode, type ViewPatch, type ViewState,
+} from './viewState';
 
-type Mode = 'live' | 'source';
 type Draft = { note: Note; text: string; external?: Note | null };
 type StoredDraft = { text: string; revision: string };
-type Popup = { kind: 'settings' | 'compare' } | { kind: 'create'; parent: string }
-  | { kind: 'rename' | 'move' | 'trash'; entry: Entry };
+type Popup = { kind: 'settings' | 'compare' } | { kind: 'move'; entries: Entry[] } | { kind: 'trash'; entries: Entry[] };
+type Clipboard = { mode: 'copy' | 'cut'; paths: string[] };
+type MoveResult = { moved: Array<{ path: string; destination: string }>; rewritten: number; files: string[]; skipped: string[] };
 const EMPTY_TREE: Tree = { entries: [], sections: {}, partial: false };
-const MARKDOWN_MODES = [
-  { key: 'live', short: '实时', text: '实时编辑渲染', icon: PenLine },
-  { key: 'source', short: '源码', text: 'Markdown 源码', icon: Code2 },
-] as const;
-const HTML_MODES = [
-  { key: 'live', short: '预览', text: 'HTML 实时预览', icon: Eye },
-  { key: 'source', short: '源码', text: 'HTML 源码', icon: Code2 },
-] as const;
+const extensionOf = (name: string) => /\.[a-z\d]+$/i.exec(name)?.[0] ?? '';
+const indexEntries = (entries: Entry[]) => new Map(entries.map(item => [item.path, item]));
 
-function formatBadge(entry: Entry): string {
-  switch (entry.kind) {
-    case 'markdown': return 'MD';
-    case 'html': return 'HTML';
-    case 'pdf': return 'PDF';
-    case 'spreadsheet': return entry.name.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLSX';
-    case 'docx': return 'DOCX';
-    case 'pptx': return 'PPTX';
-    case 'image': return 'IMG';
-    default: return 'FILE';
-  }
+function fileToBase64(file: File): Promise<string> {
+  return file.arrayBuffer().then(buffer => {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return btoa(binary);
+  });
 }
 
 export function NotesApp() {
@@ -89,43 +86,38 @@ export function NotesApp() {
   </div>;
   else surface = <NotesWorkspace key={state.data.library.id} library={state.data.library} sections={state.data.sections}
     revision={state.data.revision} choosing={busy} choose={choose} rootError={error}
-    appearance={appearance} changeAppearance={changeAppearance} scheme={palette.scheme} themeKey={themeKey} />;
+    appearance={appearance} changeAppearance={changeAppearance} scheme={palette.scheme} themeKey={themeKey}
+    snapshotView={state.data.view} />;
   return <div className="knowledge-app" data-knowledge-theme={palette.id} data-theme-custom={palette.isCustom || undefined}
     style={palette.style}>{surface}</div>;
 }
 
-function NotesWorkspace({ library, sections, revision, choose, choosing, rootError, appearance, changeAppearance, scheme, themeKey }: {
+function NotesWorkspace({ library, sections, revision, choose, choosing, rootError, appearance, changeAppearance, scheme, themeKey, snapshotView }: {
   library: Library; sections: Section[]; revision: number; choose: () => Promise<void>; choosing: boolean; rootError: string;
   appearance: Appearance; changeAppearance: (patch: Partial<Appearance>) => Promise<void>; scheme: Scheme; themeKey: string;
+  snapshotView: unknown;
 }) {
-  const [tree, setTree] = useState(EMPTY_TREE);
+  const [tree, setTree] = useState<Tree>(EMPTY_TREE);
   const [query, setQuery] = useState('');
-  const [search, setSearch] = useState<Search | null>(null);
+  const [search, setSearch] = useState<SearchResult | null>(null);
   const [searching, setSearching] = useState(false);
   const [entry, setEntry] = useState<Entry | null>(null);
   const [folder, setFolder] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [mode, setMode] = useState<Mode>('live');
+  const [localView, setLocalView] = useState<ViewState | null>(null);
+  const view = localView ?? normalizeView(snapshotView);
+  const viewRequest = useRef(0);
+  const mode: ViewMode = view.mode;
+  const outline = view.outline;
+  const outlineTab = view.outlineTab;
   const [nav, setNav] = useState(() => !matchMedia('(max-width: 730px)').matches);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('pi-studio:notes:sidebar-width'));
-      if (Number.isFinite(saved) && saved >= SIDEBAR_BOUNDS.minimum && saved <= SIDEBAR_BOUNDS.maximum) return Math.round(saved);
-    } catch { /* Ignore storage unavailability in restricted frames. */ }
-    return SIDEBAR_BOUNDS.initial;
-  });
-  function updateSidebarWidth(next: number) {
-    setSidebarWidth(next);
-    try { localStorage.setItem('pi-studio:notes:sidebar-width', String(next)); } catch { /* Ignore storage unavailability. */ }
-  }
-  const [outline, setOutline] = useState(false);
+  const sidebarWidth = view.sidebarWidth !== null && view.sidebarWidth >= SIDEBAR_BOUNDS.minimum && view.sidebarWidth <= SIDEBAR_BOUNDS.maximum
+    ? view.sidebarWidth : SIDEBAR_BOUNDS.initial;
   const [htmlInteractive, setHtmlInteractive] = useState(true);
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [backlinks, setBacklinks] = useState<Entry[]>([]);
   const [anchor, setAnchor] = useState('');
-  const [copiedPage, setCopiedPage] = useState(false);
   const [toast, setToast] = useState('');
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [popup, setPopup] = useState<Popup | null>(null);
   const [error, setError] = useState('');
   const [treeError, setTreeError] = useState('');
@@ -133,10 +125,19 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [clipboard, setClipboard] = useState<Clipboard | null>(null);
+  const [creating, setCreating] = useState<{ parent: string; kind: CreateKind } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [switcher, setSwitcher] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const readingRef = useRef<HTMLDivElement>(null);
   const pendingJumpRef = useRef('');
+  const pendingScrollRef = useRef<number | null>(null);
+  const scrollMemo = useRef<{ key: string; top: number } | null>(null);
+  const scrollTimer = useRef(0);
+  const restoreTried = useRef(false);
   const savingPathsRef = useRef<Set<string>>(new Set());
   const latest = useRef<Draft | null>(null);
   latest.current = draft;
@@ -147,22 +148,44 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const editable = format === 'markdown' || format === 'html';
   const opened = draft?.note.path === activePath ? draft : null;
   const missingSections = sections.some(section => !tree.sections[section.id]);
+  const entryByPath = useMemo(() => indexEntries(tree.entries), [tree.entries]);
+  const mod = primaryModifier();
 
-  const startOverview = useMemo(() => {
-    const docs = tree.entries.filter(item => item.kind !== 'folder');
-    const topFolders = tree.entries.filter(item => item.kind === 'folder' && !item.parent);
-    const sectionCards = topFolders.map(item => {
-      const contained = docs.filter(doc => doc.path.startsWith(item.path + '/'));
-      return { folder: item, count: contained.length, firstNote: contained[0] ?? null };
+  // ---- View state: optimistic local copy + durable `view.json` through the host ----
+  function patchView(patch: ViewPatch, quiet = false) {
+    const id = ++viewRequest.current;
+    setLocalView(current => {
+      const base = current ?? view;
+      return normalizeView({ ...base, ...patch, scroll: patch.scroll ? mergeScroll(base.scroll, patch.scroll) : base.scroll });
     });
-    return { totalNotes: docs.length, sectionCards, featuredNotes: docs.slice(0, 6) };
-  }, [tree.entries]);
+    void request<ViewState>('setView', patch).then(saved => {
+      if (id === viewRequest.current) setLocalView(normalizeView(saved));
+    }).catch(reason => {
+      if (id !== viewRequest.current) return;
+      setLocalView(null);
+      if (!quiet) setError(message(reason));
+    });
+  }
 
-  useEffect(() => {
-    if (!copiedPage) return;
-    const id = window.setTimeout(() => setCopiedPage(false), 1_500);
-    return () => window.clearTimeout(id);
-  }, [copiedPage]);
+  // ---- Scroll memory (per mode + note) ----
+  function captureScroll() {
+    const el = mode === 'live' ? readingRef.current : editRef.current;
+    if (!el || !activePath) return;
+    scrollMemo.current = { key: scrollKey(mode, activePath), top: el.scrollTop };
+  }
+  function flushScroll() {
+    window.clearTimeout(scrollTimer.current);
+    const memo = scrollMemo.current;
+    if (!memo) return;
+    scrollMemo.current = null;
+    patchView({ scroll: { [memo.key]: memo.top } }, true);
+  }
+  function scheduleScrollSave() {
+    captureScroll();
+    window.clearTimeout(scrollTimer.current);
+    scrollTimer.current = window.setTimeout(flushScroll, 300);
+  }
+  useEffect(() => () => flushScroll(), []);
 
   useEffect(() => {
     if (!toast) return;
@@ -183,7 +206,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
 
   function copyCurrentNote() {
     if (!opened) return;
-    if (copyPlainText(opened.text)) setCopiedPage(true);
+    if (copyPlainText(opened.text)) setToast('已复制全文');
   }
 
   useEffect(() => {
@@ -225,7 +248,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     let live = true;
     setSearching(true);
     const timer = window.setTimeout(() => {
-      void request<Search>('search', { query, library: library.id }).then(result => {
+      void request<SearchResult>('search', { query, library: library.id }).then(result => {
         if (live) setSearch(result);
       }).catch(reason => { if (live) { setSearch(null); setError(message(reason)); } })
         .finally(() => { if (live) setSearching(false); });
@@ -364,13 +387,49 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return true;
   }, []);
 
+  // Restore scroll (or honour a pending heading jump) once the live editor has rendered.
   useEffect(() => {
+    if (mode !== 'live' || !opened) return;
     const pending = pendingJumpRef.current;
-    if (!pending || !headings.length || mode === 'source') return;
-    if (scrollHeadingIntoView(pending)) {
-      pendingJumpRef.current = '';
+    if (pending) {
+      if (!headings.length) return;
+      if (scrollHeadingIntoView(pending)) {
+        pendingJumpRef.current = '';
+        pendingScrollRef.current = null;
+      }
+      return;
     }
-  }, [headings, mode, scrollHeadingIntoView]);
+    const target = pendingScrollRef.current;
+    if (target === null) return;
+    const scroller = readingRef.current;
+    if (!scroller) return;
+    pendingScrollRef.current = null;
+    requestAnimationFrame(() => { if (readingRef.current) readingRef.current.scrollTop = target; });
+  }, [headings, mode, opened, scrollHeadingIntoView]);
+
+  useEffect(() => {
+    if (mode !== 'source' || pendingScrollRef.current === null) return;
+    const el = editRef.current;
+    if (!el) return;
+    const target = pendingScrollRef.current;
+    pendingScrollRef.current = null;
+    el.scrollTop = target;
+  }, [mode, opened?.note.path, opened?.text]);
+
+  useEffect(() => {
+    if (!activePath || activePath === view.lastPath) return;
+    patchView({ lastPath: activePath }, true);
+  }, [activePath]);
+
+  useEffect(() => {
+    if (restoreTried.current || tree === EMPTY_TREE) return;
+    restoreTried.current = true;
+    const path = view.lastPath;
+    if (!path || entry) return;
+    const found = tree.entries.find(item => item.path === path);
+    if (found) open(found);
+    else if (path) patchView({ lastPath: '' }, true);
+  }, [tree]);
 
   function show(next: Popup | null) {
     setDialogError('');
@@ -387,26 +446,39 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return saveSnapshot(current);
   }
 
+  function switchMode(next: ViewMode) {
+    if (next === mode) return;
+    flushScroll();
+    pendingScrollRef.current = view.scroll[scrollKey(next, activePath)] ?? 0;
+    patchView({ mode: next });
+  }
+
   function open(next: Entry, hash = '') {
     if (busy) return;
+    setSelection([next.path]);
     if (next.path === activePath) {
       setAnchor(hash);
       if (hash) {
-        if (mode === 'source') { pendingJumpRef.current = hash; setMode('live'); }
+        if (mode === 'source') { pendingJumpRef.current = hash; switchMode('live'); }
         else scrollHeadingIntoView(hash);
       }
       return;
     }
+    flushScroll();
     void flushBeforeLeave();
     setError('');
     setDraft(null);
     setHeadings([]);
     pendingJumpRef.current = hash;
     setAnchor(hash);
+    const effectiveMode = hash && mode === 'source' ? 'live' : mode;
+    pendingScrollRef.current = view.scroll[scrollKey(effectiveMode, next.path)] ?? 0;
     setEntry(next);
     setFolder(next.parent);
     if (matchMedia('(max-width: 730px)').matches) setNav(false);
   }
+  const switchModeRef = useRef(switchMode);
+  switchModeRef.current = switchMode;
   const openLink = useCallback((href: string) => {
     if (/^https?:\/\//i.test(href)) {
       void request('openLink', { url: href }).catch(reason => setError(message(reason)));
@@ -420,7 +492,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     try { hash = decodeURIComponent(rawHash); } catch { hash = ''; }
     if (!target) {
       setAnchor(hash);
-      if (mode === 'source') { pendingJumpRef.current = hash; setMode('live'); }
+      if (mode === 'source') { pendingJumpRef.current = hash; switchModeRef.current('live'); }
       else scrollHeadingIntoView(hash);
       return;
     }
@@ -434,30 +506,14 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     else setError(sameName.length ? '有多篇同名笔记，链接可写完整的库内路径。' : '链接指向的文件目前不在知识库里。');
   }, [activePath, busy, mode, scrollHeadingIntoView, tree.entries]);
 
-  const shortcuts = useRef({ save });
-  shortcuts.current = { save };
-  useEffect(() => {
-    function keydown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
-      switch (event.key.toLowerCase()) {
-        case 'k':
-          event.preventDefault();
-          setNav(true);
-          requestAnimationFrame(() => searchRef.current?.focus());
-          break;
-        case 's':
-          event.preventDefault();
-          if (latest.current?.external === undefined) void shortcuts.current.save();
-          break;
-      }
-    }
-    window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
-  }, []);
-
-  function newEntry(parent?: string) {
-    show({ kind: 'create', parent: parent ?? (folder && tree.entries.some(file => file.path === folder)
-      ? folder : tree.sections.inbox ?? '') });
+  // ---- Tree mutations ----
+  function defaultParent() {
+    return folder && tree.entries.some(file => file.path === folder && file.kind === 'folder') ? folder : tree.sections.inbox ?? '';
+  }
+  function newEntry(parent?: string, kind: CreateKind = 'markdown') {
+    if (creating) return;
+    setRenaming(null);
+    setCreating({ parent: parent ?? defaultParent(), kind });
   }
   async function mutation<T>(method: string, args: Record<string, unknown>, after?: (result: T) => void) {
     if (busy) return;
@@ -472,45 +528,123 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     finally { setBusy(false); }
   }
   function create(name: string, kind: CreateKind, parent: string) {
-    void mutation<Save | { path: string }>('create', { name, kind, parent }, result => {
+    const extension = kind === 'folder' ? '' : kind === 'html' ? '.html' : '.md';
+    const nameWithExtension = kind === 'folder' || /\.(md|markdown|html?)$/i.test(name) ? name : name + extension;
+    void mutation<Save | { path: string }>('create', { name: nameWithExtension, kind, parent }, result => {
       if ('status' in result && result.status === 'conflict') {
-        show({ kind: 'create', parent });
-        setDialogError('这个位置已经有同名笔记。');
+        setError('这个位置已经有同名笔记。');
         return;
       }
+      setCreating(null);
       if ('note' in result) {
         const note = result.note;
         void flushBeforeLeave();
-        setEntry({ path: note.path, parent, name, kind });
+        setEntry({ path: note.path, parent, name: nameWithExtension, kind });
         setFolder(parent);
+        setSelection([note.path]);
         setDraft({ note, text: note.text });
-        setMode(kind === 'html' ? 'source' : 'live');
+        pendingScrollRef.current = 0;
+        patchView({ mode: kind === 'html' ? 'source' : 'live' });
         if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
         if (matchMedia('(max-width: 730px)').matches) setNav(false);
       } else setFolder(result.path);
     });
   }
-  function move(source: Entry, parent: string, name: string) {
-    const containsOpen = activePath === source.path || activePath.startsWith(source.path + '/');
-    const run = async () => {
-      if (containsOpen) await flushBeforeLeave();
-      void mutation<{ path: string }>('move', { path: source.path, parent, name }, result => {
-        if (containsOpen && entry) {
-          const nextPath = result.path + activePath.slice(source.path.length);
-          setDraft(null);
-          setEntry({ ...entry, path: nextPath, name: nextPath.split('/').at(-1)!, parent: nextPath.split('/').slice(0, -1).join('/') });
+  function inlineCreate(parent: string, name: string, kind: CreateKind) {
+    if (creating) create(name, kind, parent);
+  }
+  function moveEntries(items: Array<{ path: string; parent?: string; name?: string }>, after?: () => void) {
+    if (!items.length) return;
+    const touchesCurrent = Boolean(entry && items.some(item => entry.path === item.path || entry.path.startsWith(item.path + '/')));
+    const proceed = () => {
+      void mutation<MoveResult>('moveMany', { items }, result => {
+        after?.();
+        const current = entry;
+        for (const moved of result.moved) {
+          if (!current) break;
+          if (current.path === moved.path || current.path.startsWith(moved.path + '/')) {
+            const nextPath = moved.destination + current.path.slice(moved.path.length);
+            setDraft(null);
+            setEntry({ ...current, path: nextPath, name: nextPath.split('/').at(-1)!, parent: nextPath.split('/').slice(0, -1).join('/') });
+          }
         }
-        setFolder(parent);
+        setSelection(result.moved.map(moved => moved.destination));
+        const what = result.moved.length === 1 ? `「${result.moved[0].destination.split('/').at(-1)}」` : `${result.moved.length} 项`;
+        const links = result.rewritten > 0 ? `，并更新了 ${result.files.length} 篇笔记里的 ${result.rewritten} 处链接` : '';
+        const skipped = result.skipped.length ? `（${result.skipped.length} 个过大文件未改写链接）` : '';
+        setToast(`已移动 ${what}${links}${skipped}`);
       });
     };
-    void run();
+    if (touchesCurrent) void flushBeforeLeave().then(proceed);
+    else proceed();
   }
-  function trash(source: Entry) {
-    const containsOpen = activePath === source.path || activePath.startsWith(source.path + '/');
-    void mutation('trash', { path: source.path }, () => {
-      if (containsOpen) { clearDraft(activePath); setEntry(null); setDraft(null); setHeadings([]); }
-      setFolder(source.parent);
-    });
+  function renameEntry(target: Entry, raw: string) {
+    setRenaming(null);
+    const name = raw.trim();
+    if (!name || name === target.name || name === label(target.name)) return;
+    const extension = target.kind === 'folder' ? '' : extensionOf(target.name);
+    const finalName = extension && !name.toLowerCase().endsWith(extension.toLowerCase()) ? name + extension : name;
+    if (finalName === target.name) return;
+    moveEntries([{ path: target.path, parent: target.parent, name: finalName }]);
+  }
+  function trashEntries(targets: Entry[]) {
+    if (!targets.length) return;
+    show({ kind: 'trash', entries: targets });
+  }
+  async function confirmTrash() {
+    const targets = popup?.kind === 'trash' ? popup.entries : [];
+    if (!targets.length) return;
+    for (const target of targets) {
+      const containsOpen = activePath === target.path || activePath.startsWith(target.path + '/');
+      await mutation('trash', { path: target.path }, () => {
+        if (containsOpen) {
+          clearDraft(activePath);
+          setEntry(null);
+          setDraft(null);
+          setHeadings([]);
+          patchView({ lastPath: '' }, true);
+        }
+        setFolder(target.parent);
+      });
+      setSelection(paths => paths.filter(path => path !== target.path && !path.startsWith(target.path + '/')));
+    }
+    setClipboard(current => current && current.paths.some(path => targets.some(target => target.path === path)) ? null : current);
+  }
+  function copySelection(paths: string[], cut: boolean) {
+    const movable = paths.filter(path => !entryByPath.get(path)?.section);
+    if (!movable.length) { setToast('PARA 分类入口不能剪切或复制'); return; }
+    setClipboard({ mode: cut ? 'cut' : 'copy', paths: movable });
+    setToast(cut ? `已剪切 ${movable.length} 项，在目标文件夹粘贴` : `已复制 ${movable.length} 项，在目标文件夹粘贴`);
+  }
+  async function pasteInto(target: string) {
+    if (!clipboard || busy) return;
+    const paths = clipboard.paths.filter(path => path !== target && !target.startsWith(path + '/'));
+    if (!paths.length) return;
+    if (clipboard.mode === 'cut') {
+      moveEntries(paths.map(path => ({ path, parent: target })), () => setClipboard(null));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      for (const path of paths) await request('duplicate', { path, parent: target, library: library.id });
+      setToast(`已复制 ${paths.length} 项到「${target || '根目录'}」`);
+    } catch (reason) { setError(message(reason)); }
+    finally { setBusy(false); }
+  }
+  async function uploadFiles(files: File[], target: string) {
+    if (!files.length) return;
+    setBusy(true);
+    setError('');
+    let uploaded = 0;
+    try {
+      for (const file of files) {
+        await request('uploadAsset', { name: file.name, parent: target || undefined, dataBase64: await fileToBase64(file), library: library.id });
+        uploaded += 1;
+      }
+      setToast(target ? `已上传 ${uploaded} 个文件到「${target}」` : `已上传 ${uploaded} 个文件到附件目录`);
+    } catch (reason) { setError(message(reason)); if (uploaded) setToast(`已上传 ${uploaded} 个文件`); }
+    finally { setBusy(false); }
   }
   function openFile(targetPath = entry?.path) {
     if (targetPath !== undefined) {
@@ -522,53 +656,261 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       void request('revealFile', { path: targetPath, library: library.id }).catch(reason => setError(message(reason)));
     }
   }
-  function handleEntryAction(action: EntryMenuAction, target: Entry) {
-    switch (action) {
-      case 'new':
-        newEntry(target.path);
-        return;
-      case 'reveal':
-        revealFile(target.path);
-        return;
-      case 'open-external':
-        openFile(target.path);
-        return;
-      case 'ask-ai':
-        askAboutNote(target.path);
-        return;
+
+  // ---- Context menus ----
+  const newSub: MenuLeaf[] = [
+    { id: 'new-note', label: '笔记', icon: FilePlus2, shortcut: `${mod}N` },
+    { id: 'new-folder', label: '文件夹', icon: FolderPlus },
+    { id: 'new-html', label: 'HTML 页面', icon: Code2 },
+  ];
+  function treeMenuGroups(targets: Entry[], blank: boolean): MenuGroups {
+    const fm = fileManagerName();
+    if (blank || !targets.length) {
+      return [
+        [{ id: 'new', label: '新建', icon: Plus, sub: newSub }],
+        [
+          { id: 'paste', label: '粘贴', icon: ClipboardPaste, shortcut: `${mod}V`, disabled: !clipboard },
+          { id: 'collapse-all', label: '折叠全部', icon: ChevronsDownUp },
+        ],
+        [{ id: 'settings', label: '知识库设置', icon: Settings2 }],
+      ];
+    }
+    const single = targets.length === 1 ? targets[0] : null;
+    const locked = targets.every(target => target.section);
+    const isFolder = single?.kind === 'folder';
+    const isNote = single?.kind === 'markdown' || single?.kind === 'html';
+    const groups: MenuGroups = [];
+    if (isFolder) groups.push([{ id: 'new', label: '新建', icon: Plus, sub: newSub }]);
+    groups.push([
+      { id: 'cut', label: '剪切', icon: Scissors, shortcut: `${mod}X`, disabled: locked },
+      { id: 'copy', label: '复制', icon: Copy, shortcut: `${mod}C`, disabled: locked },
+      ...(isFolder ? [{ id: 'paste', label: '粘贴到此文件夹', icon: ClipboardPaste, shortcut: `${mod}V`, disabled: !clipboard } as MenuLeaf] : []),
+    ]);
+    if (single) {
+      groups.push([
+        { id: 'reveal', label: `在 ${fm} 中显示`, icon: FolderSearch },
+        { id: 'open-external', label: isFolder ? `在 ${fm} 中打开` : '使用默认应用打开', icon: isFolder ? FolderOpen : ExternalLink },
+      ]);
+      const quick: MenuLeaf[] = [];
+      if (isNote) quick.push({ id: 'ask-ai', label: '带入临时聊天', icon: Sparkles }, { id: 'copy-wikilink', label: `复制双链 [[${label(single.name)}]]`, icon: Link2 });
+      quick.push({ id: 'copy-relative-path', label: '复制相对路径', icon: Copy }, { id: 'copy-full-path', label: '复制完整路径', icon: ClipboardCopy });
+      groups.push(quick);
+      if (!single.section) {
+        groups.push([
+          ...(!isFolder ? [{ id: 'duplicate', label: '创建副本', icon: CopyPlus } as MenuLeaf] : []),
+          { id: 'rename', label: '重命名', icon: Pencil, shortcut: 'F2' },
+          { id: 'move', label: '移动到…', icon: FolderInput },
+        ]);
+      }
+    } else {
+      groups.push([{ id: 'move', label: `移动 ${targets.length} 项到…`, icon: FolderInput }]);
+    }
+    if (!locked) {
+      groups.push([{ id: 'trash', label: targets.length > 1 ? `移到废纸篓（${targets.length} 项）` : '移到废纸篓', icon: Trash2, danger: true, shortcut: 'Del' }]);
+    }
+    return groups;
+  }
+  function onTreeMenu(id: string, targets: Entry[]) {
+    const first = targets[0];
+    const paths = targets.map(target => target.path);
+    switch (id) {
+      case 'new-note': newEntry(first?.path ?? undefined, 'markdown'); return;
+      case 'new-folder': newEntry(first?.path ?? undefined, 'folder'); return;
+      case 'new-html': newEntry(first?.path ?? undefined, 'html'); return;
+      case 'paste': void pasteInto(first?.kind === 'folder' ? first.path : first?.parent ?? defaultParent()); return;
+      case 'collapse-all': patchView({ expanded: [] }); return;
+      case 'settings': show({ kind: 'settings' }); return;
+      case 'cut': copySelection(paths, true); return;
+      case 'copy': copySelection(paths, false); return;
+      case 'rename': if (first) setRenaming(first.path); return;
+      case 'move': if (targets.length) show({ kind: 'move', entries: targets }); return;
+      case 'trash': trashEntries(targets); return;
+    }
+    if (!first) return;
+    switch (id) {
+      case 'reveal': revealFile(first.path); return;
+      case 'open-external': openFile(first.path); return;
+      case 'ask-ai': askAboutNote(first.path); return;
       case 'copy-wikilink': {
-        const wikilink = `[[${label(target.name)}]]`;
+        const wikilink = `[[${label(first.name)}]]`;
         if (copyPlainText(wikilink)) setToast(`已复制双链 ${wikilink}`);
         return;
       }
       case 'copy-relative-path':
-        if (copyPlainText(target.path)) setToast('已复制相对路径');
+        if (copyPlainText(first.path)) setToast('已复制相对路径');
         return;
       case 'copy-full-path':
-        void request('copyFullPath', { path: target.path, library: library.id })
+        void request('copyFullPath', { path: first.path, library: library.id })
           .then(() => setToast('已复制完整路径'))
           .catch(reason => setError(message(reason)));
         return;
       case 'duplicate':
-        void mutation<Entry>('duplicate', { path: target.path }, created => {
+        void mutation<Entry>('duplicate', { path: first.path }, created => {
           setToast(`已创建副本「${created.name}」`);
           open(created);
         });
         return;
-      case 'rename':
-      case 'move':
-      case 'trash':
-        show({ kind: action, entry: target });
-        return;
     }
+  }
+  async function exportCurrentNote(kind: 'pdf' | 'html') {
+    if (!opened || opened.note.format !== 'markdown') return;
+    setToast(kind === 'pdf' ? '正在排版导出 PDF…' : '正在生成 HTML…');
+    try {
+      const title = label(entry?.name || 'note');
+      const html = await buildExportHtml({
+        title,
+        rawMarkdown: opened.text,
+        from: opened.note.path,
+        library: library.id,
+        liveRoot: mode === 'live' ? readingRef.current : null,
+      });
+      const res = await request<{ saved: boolean; canceled?: boolean; filePath?: string }>(
+        kind === 'pdf' ? 'exportPdf' : 'exportHtml',
+        { path: opened.note.path, title, html, library: library.id },
+      );
+      if (res?.saved) setToast(kind === 'pdf' ? '已导出 PDF' : '已导出独立 HTML');
+    } catch (reason) {
+      setError(message(reason));
+    }
+  }
+
+  function openEntryByPath(targetPath: string) {
+    const found = entryByPath.get(targetPath);
+    if (found) { open(found); return; }
+    const ext = targetPath.slice(targetPath.lastIndexOf('.')).toLowerCase();
+    const kind = ext === '.pdf' ? 'pdf'
+      : ['.xlsx', '.xls', '.csv'].includes(ext) ? 'spreadsheet'
+        : ext === '.docx' ? 'docx'
+          : ext === '.pptx' ? 'pptx'
+            : ['.png', '.gif', '.jpg', '.jpeg', '.webp', '.avif', '.svg'].includes(ext) ? 'image'
+              : ext === '.html' || ext === '.htm' ? 'html' : 'markdown';
+    const name = targetPath.split('/').at(-1) || targetPath;
+    const parent = targetPath.includes('/') ? targetPath.slice(0, targetPath.lastIndexOf('/')) : '';
+    open({ path: targetPath, parent, name, kind });
+  }
+
+  function documentGroups(): MenuGroups {
+    if (!entry) {
+      return [
+        [{ id: 'new', label: '新建', icon: Plus, sub: newSub }],
+        [{ id: 'switcher', label: '快速打开…', icon: Search, shortcut: `${mod}O` }],
+        [{ id: 'settings', label: '知识库设置', icon: Settings2 }],
+      ];
+    }
+    if (!editable) {
+      return [
+        [{ id: 'reveal', label: `在 ${fileManagerName()} 中显示`, icon: FolderSearch }, { id: 'open-external', label: '使用默认应用打开', icon: ExternalLink }],
+        [{ id: 'new-note', label: '新建笔记', icon: FilePlus2, shortcut: `${mod}N` }, { id: 'switcher', label: '快速打开…', icon: Search, shortcut: `${mod}O` }],
+        [{ id: 'settings', label: '知识库设置', icon: Settings2 }],
+      ];
+    }
+    const groups: MenuGroups = [
+      [
+        { id: 'mode-live', label: format === 'html' ? '预览' : '实时编辑', icon: Eye, checked: mode === 'live' },
+        { id: 'mode-source', label: '源码模式', icon: Code2, checked: mode === 'source', shortcut: `${mod}/` },
+      ],
+      [{ id: 'ask-ai', label: '带入临时聊天', icon: Sparkles }, { id: 'copy-note', label: '复制全文', icon: Copy }],
+    ];
+    if (format === 'markdown') {
+      groups.push([
+        { id: 'export-pdf', label: '导出为 PDF…', icon: FileDown },
+        { id: 'export-html', label: '导出为独立 HTML…', icon: Download },
+      ]);
+    }
+    groups.push(
+      [{ id: 'reveal', label: `在 ${fileManagerName()} 中显示`, icon: FolderSearch }, { id: 'open-external', label: '使用默认应用打开', icon: ExternalLink }],
+      [{ id: 'new-note', label: '新建笔记', icon: FilePlus2, shortcut: `${mod}N` }, { id: 'switcher', label: '快速打开…', icon: Search, shortcut: `${mod}O` }],
+      [{ id: 'settings', label: '知识库设置', icon: Settings2 }],
+    );
+    return groups;
+  }
+  function onDocumentMenu(id: string) {
+    switch (id) {
+      case 'mode-live': switchMode('live'); return;
+      case 'mode-source': switchMode('source'); return;
+      case 'copy-note': copyCurrentNote(); return;
+      case 'export-pdf': void exportCurrentNote('pdf'); return;
+      case 'export-html': void exportCurrentNote('html'); return;
+      case 'new-note': newEntry(undefined, 'markdown'); return;
+      case 'switcher': setSwitcher(true); return;
+      case 'settings': show({ kind: 'settings' }); return;
+    }
+    if (entry) onTreeMenu(id, [entry]);
   }
 
   function applyAppearance(patch: Partial<Appearance>) {
     void changeAppearance(patch).catch(reason => setError(message(reason)));
   }
-  const hasNotes = tree.entries.some(item => item.kind !== 'folder');
-  const availableModes = opened?.note.format === 'html' ? HTML_MODES : MARKDOWN_MODES;
   const close = () => { if (!busy) show(null); };
+
+  function handleSourceKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Tab') return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    const { value, selectionStart: start, selectionEnd: end } = el;
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    if (event.shiftKey) {
+      const lines = value.slice(lineStart, end).split('\n');
+      const outdented = lines.map(line => line.replace(/^(?:\t| {1,2})/, ''));
+      if (outdented.every((line, index) => line === lines[index])) return;
+      el.setSelectionRange(lineStart, end);
+      document.execCommand('insertText', false, outdented.join('\n'));
+      if (start === end) {
+        const caret = Math.max(lineStart, start - (lines[0].length - outdented[0].length));
+        el.setSelectionRange(caret, caret);
+      } else {
+        el.setSelectionRange(lineStart, lineStart + outdented.join('\n').length);
+      }
+      return;
+    }
+    if (start === end) {
+      // execCommand keeps the textarea's native undo stack intact.
+      document.execCommand('insertText', false, '\t');
+      return;
+    }
+    const indented = value.slice(lineStart, end).split('\n').map(line => '\t' + line).join('\n');
+    el.setSelectionRange(lineStart, end);
+    document.execCommand('insertText', false, indented);
+    el.setSelectionRange(lineStart, lineStart + indented.length);
+  }
+
+  const shortcuts = useRef({ save, newNote: () => {}, toggleMode: () => {}, openSwitcher: () => {} });
+  shortcuts.current = {
+    save,
+    newNote: () => newEntry(),
+    toggleMode: () => { if (opened) switchMode(mode === 'live' ? 'source' : 'live'); },
+    openSwitcher: () => setSwitcher(true),
+  };
+  useEffect(() => {
+    function keydown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.isComposing) return;
+      switch (event.key.toLowerCase()) {
+        case 'k':
+          event.preventDefault();
+          setNav(true);
+          requestAnimationFrame(() => searchRef.current?.focus());
+          break;
+        case 's':
+          event.preventDefault();
+          if (latest.current?.external === undefined) void shortcuts.current.save();
+          break;
+        case 'n':
+          event.preventDefault();
+          shortcuts.current.newNote();
+          break;
+        case 'o':
+          event.preventDefault();
+          shortcuts.current.openSwitcher();
+          break;
+        case '/':
+          event.preventDefault();
+          shortcuts.current.toggleMode();
+          break;
+      }
+    }
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, []);
 
   return <main className="notes-shell" data-nav={nav} data-outline={outline && editable}
     style={{ '--tree-width': sidebarWidth + 'px' } as React.CSSProperties}>
@@ -576,65 +918,44 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       <button className="notes-nav-scrim" aria-label="关闭目录" type="button" onClick={() => setNav(false)} />
       <NotesTree tree={tree} sections={sections} selected={activePath} folder={folder}
         searchRef={searchRef} query={query} search={search} searching={searching} onQuery={setQuery}
+        selection={selection} onSelection={setSelection}
         onOpen={open} onFolder={setFolder}
-        onManage={(target, pos) => setContextMenu({ entry: target, x: pos.x, y: pos.y })}
+        expanded={view.expanded} onExpandedChange={expanded => patchView({ expanded })}
+        creating={creating} onCreate={inlineCreate} onCancelCreating={() => setCreating(null)}
+        renaming={renaming} onRename={renameEntry} onCancelRenaming={() => setRenaming(null)} onStartRename={target => setRenaming(target.path)}
+        onTrash={paths => trashEntries(paths.flatMap(path => { const found = entryByPath.get(path); return found ? [found] : []; }))}
+        onDropMove={(paths, target) => moveEntries(paths.map(path => ({ path, parent: target })))}
+        onUpload={uploadFiles}
+        onCopy={paths => copySelection(paths, false)} onCut={paths => copySelection(paths, true)}
+        onPaste={target => { void pasteInto(target); }}
+        onCollapseAll={() => patchView({ expanded: [] })}
+        menuGroups={treeMenuGroups} onMenuAction={onTreeMenu}
         onNew={newEntry} onSettings={() => show({ kind: 'settings' })}
-        onDrop={(source, target) => { if (source.parent !== target) move(source, target, source.name); }}
-        welcome={missingSections && !treeError} width={sidebarWidth} onResize={updateSidebarWidth} />
+        welcome={missingSections && !treeError} width={sidebarWidth} onResize={width => patchView({ sidebarWidth: width })} />
     </>}
     <section className="notes-content" aria-label="笔记阅读与编辑">
       <header className="notes-toolbar">
-        <div
-          className="breadcrumb"
-          onContextMenu={event => {
-            if (!entry) return;
-            event.preventDefault();
-            setContextMenu({ entry, x: event.clientX, y: event.clientY });
-          }}
-        >
-          <IconButton label={nav ? '收起目录' : '展开目录'} aria-pressed={nav} onClick={() => setNav(!nav)}><PanelLeft size="calc(var(--icon-md) + 1px)" /></IconButton>
-          <Breadcrumb path={activePath} />
-        </div>
-        <div className="toolbar-actions">
-          {opened && <div className="modes" role="group" aria-label="切换编辑视图">
-            {availableModes.map(({ key, short, text, icon: Icon }) => (
-              <button
-                key={key}
-                type="button"
-                className="mode-pill-btn"
-                aria-label={text}
-                aria-pressed={mode === key}
-                data-tooltip={text}
-                onClick={() => setMode(key)}
-              >
-                <Icon size="var(--icon-sm)" aria-hidden="true" />
-                <span>{short}</span>
-              </button>
-            ))}
-          </div>}
-          {opened && <span className="toolbar-divider" aria-hidden="true" />}
-          {(opened || entry) && <div className="toolbar-group">
-            {opened && <IconButton label="带入临时聊天" onClick={() => askAboutNote(activePath)}>
-              <Sparkles size="var(--icon-md)" />
-            </IconButton>}
-            {opened && <IconButton label={copiedPage ? '已复制全文' : '复制全文'} onClick={copyCurrentNote}>
-              {copiedPage ? <Check size="var(--icon-md)" /> : <Copy size="var(--icon-md)" />}
-            </IconButton>}
-            {entry && <IconButton label="文档更多操作" onClick={event => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              setContextMenu({ entry, x: rect.left, y: rect.bottom + 6 });
-            }}><MoreHorizontal size="var(--icon-md)" /></IconButton>}
-          </div>}
-          {(opened || entry) && <span className="toolbar-divider" aria-hidden="true" />}
-          <div className="toolbar-group">
-            <ThemeMenu selected={appearance.theme} onChange={theme => applyAppearance({ theme })} />
-            {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => setOutline(!outline)}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
+        <TreeContextMenu groups={documentGroups()} onSelect={onDocumentMenu}>
+          <div className="breadcrumb">
+            <IconButton label={nav ? '收起目录' : '展开目录'} aria-pressed={nav} onClick={() => setNav(!nav)}><PanelLeft size="calc(var(--icon-md) + 1px)" /></IconButton>
+            <Breadcrumb path={activePath} />
           </div>
+        </TreeContextMenu>
+        <div className="toolbar-actions">
+          {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => patchView({ outline: !outline })}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
+          <ThemeMenu selected={appearance.theme} onChange={theme => applyAppearance({ theme })} />
+          <MoreMenu groups={documentGroups()} onSelect={onDocumentMenu}>
+            <IconButton label="更多" aria-haspopup="menu"><MoreHorizontal size="var(--icon-md)" /></IconButton>
+          </MoreMenu>
         </div>
       </header>
       {(error || treeError) && <div className="error-strip" role="alert"><span>{error || treeError}</span>
         {treeError && <button type="button" onClick={() => setRefresh(value => value + 1)}>重试</button>}
         <IconButton label="关闭提示" onClick={() => { setError(''); setTreeError(''); }}><X size="var(--icon-sm)" /></IconButton>
+      </div>}
+      {clipboard && <div className="clipboard-strip" role="status">
+        <span>{clipboard.mode === 'cut' ? '已剪切' : '已复制'} {clipboard.paths.length} 项 — 在目标文件夹右键「粘贴」或按 {mod}V</span>
+        <IconButton label="清空剪贴板" onClick={() => setClipboard(null)}><X size="var(--icon-sm)" /></IconButton>
       </div>}
       {conflict && opened && <div className="conflict-strip" role="alert">
         <span>{opened.external ? '磁盘上的版本已修改，本地内容已保留。' : '磁盘上的文件已移走，本地内容已保留。'}</span>
@@ -649,10 +970,9 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       </div>}
       {opened?.note.format === 'html' && mode !== 'source' && <div className="html-toolbar">
         <div className="html-mode-switch" role="group" aria-label="HTML 预览模式">
-          <button type="button" aria-pressed={htmlInteractive} onClick={() => setHtmlInteractive(true)}>交互预览</button>
-          <button type="button" aria-pressed={!htmlInteractive} onClick={() => setHtmlInteractive(false)}>静态预览</button>
+          <button type="button" aria-pressed={htmlInteractive} onClick={() => setHtmlInteractive(true)}>交互</button>
+          <button type="button" aria-pressed={!htmlInteractive} onClick={() => setHtmlInteractive(false)}>静态</button>
         </div>
-        <span>{htmlInteractive ? '已启用离线沙箱脚本（图表 / 表格 / 导出可用，屏蔽外网）' : '已禁用全部脚本（纯静态阅读）'}</span>
         <button type="button" onClick={() => openFile()}><ExternalLink size="calc(var(--icon-xs) + 1px)" />用浏览器打开</button>
       </div>}
       <div className="notes-body">
@@ -661,6 +981,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
             {mode === 'source' && <div className="note-editor">
               <textarea ref={editRef} aria-label="笔记源码" spellCheck={false} value={opened.text}
                 onBlur={() => { void flushBeforeLeave(); }}
+                onScroll={scheduleScrollSave}
+                onKeyDown={handleSourceKeyDown}
                 onChange={event => {
                   const value = event.target.value;
                   setDraft(current => current && { ...current, text: current.note.text.includes('\r\n')
@@ -673,99 +995,57 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                 </div>
               </footer>
             </div>}
-            {mode === 'live' && opened.note.format === 'markdown' && <div className="note-reading is-live-mode" ref={readingRef}>
+            {mode === 'live' && opened.note.format === 'markdown' && <div className="note-reading is-live-mode" ref={readingRef} onScroll={scheduleScrollSave}>
               <LiveMarkdownEditor
                 key={activePath}
                 from={activePath}
                 text={opened.text}
                 scheme={scheme}
                 library={library.id}
+                treeEntries={tree.entries}
+                hasObsidian={Boolean(tree.hasObsidian)}
                 autoFocusEmpty={!opened.text.trim()}
                 onBlur={() => { void flushBeforeLeave(); }}
                 onChange={nextValue => {
                   setDraft(current => current && { ...current, text: nextValue });
                 }}
                 onLink={openLink}
+                onOpenEntry={openEntryByPath}
+                onRevealFile={revealFile}
+                onOpenExternal={openFile}
                 onHeadings={setHeadings}
+                onNotice={setToast}
               />
             </div>}
             {mode === 'live' && opened.note.format === 'html' && <div className="note-reading" ref={readingRef}>
               <HtmlReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme} themeKey={themeKey} interactive={htmlInteractive} />
             </div>}
-          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} open={() => openFile()} />
+          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} scheme={scheme} open={() => openFile()} reveal={() => revealFile()} onNotice={setToast} />
             : entry ? <div className="note-rendering" role="status">{error ? '无法打开此笔记' : '正在读取笔记…'}</div>
               : <div className="library-start">
-                <div className="library-start-hero">
-                  <div className="library-start-eyebrow">
-                    <span className="library-start-badge">{library.name}</span>
-                    {startOverview.totalNotes > 0 && <span className="library-start-count">{startOverview.totalNotes} 篇文档</span>}
-                  </div>
-                  <h2>{hasNotes ? '选择一篇文档开始阅读' : '从第一篇笔记开始'}</h2>
-                  <p>{hasNotes ? '在左侧目录浏览，或直接点选下方分类与最近文档继续阅读' : '支持 Markdown、HTML、PDF、Excel、Word、PPT 与图片，按 PARA 结构整理知识'}</p>
-                </div>
-                {startOverview.sectionCards.length > 0 && <div className="start-block">
-                  <div className="start-block-title">知识分类</div>
-                  <div className="start-sections-grid">
-                    {startOverview.sectionCards.map(({ folder: item, count, firstNote }) => (
-                      <a
-                        key={item.path}
-                        className="start-section-card"
-                        href="#section"
-                        onClick={event => {
-                          event.preventDefault();
-                          setFolder(item.path);
-                          setNav(true);
-                          if (firstNote) open(firstNote);
-                        }}
-                      >
-                        <span className="start-card-icon"><Folder size="var(--icon-sm)" aria-hidden="true" /></span>
-                        <span className="start-card-title">{item.name}</span>
-                        <span className="start-card-meta">{count} 篇</span>
-                      </a>
-                    ))}
-                  </div>
-                </div>}
-                {startOverview.featuredNotes.length > 0 && <div className="start-block">
-                  <div className="start-block-title">快速阅读</div>
-                  <div className="start-notes-grid">
-                    {startOverview.featuredNotes.map(note => (
-                      <a
-                        key={note.path}
-                        className="start-note-card"
-                        href="#note"
-                        onClick={event => {
-                          event.preventDefault();
-                          open(note);
-                        }}
-                      >
-                        <div className="start-note-head">
-                          <FileText size="var(--icon-sm)" aria-hidden="true" />
-                          <span className="start-note-format">{formatBadge(note)}</span>
-                        </div>
-                        <strong className="start-note-title">{label(note.name)}</strong>
-                        <span className="start-note-path">{note.parent ? note.parent.replaceAll('/', ' / ') : '根目录'}</span>
-                      </a>
-                    ))}
-                  </div>
-                </div>}
-                <div className="start-shortcuts" aria-hidden="true">
-                  <span><kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'} K</kbd> 全文搜索</span>
-                  <span>编辑即自动保存</span>
-                </div>
+                <p className="library-start-hint">
+                  <kbd>{mod} O</kbd><span>打开笔记</span>
+                  <span className="library-start-sep" aria-hidden="true">·</span>
+                  <kbd>{mod} N</kbd><span>新建</span>
+                  <span className="library-start-sep" aria-hidden="true">·</span>
+                  <span>从左侧目录选择</span>
+                </p>
               </div>}
         </div>
         {outline && editable && <ResizableOutline width={appearance.outlineWidth} onResize={outlineWidth => applyAppearance({ outlineWidth })}>
-          <header className="notes-pane-title">
-            <ListTree size="var(--icon-md)" aria-hidden="true" />
-            <h2>大纲与引用</h2>
-            <IconButton label="收起大纲" onClick={() => setOutline(false)}><X size="calc(var(--icon-sm) + 1px)" /></IconButton>
-          </header>
-          <div className="outline-content">
-            <div className="outline-section-label">
-              <span>本页目录</span>
-              {headings.length > 0 && <span className="outline-section-count">{headings.length}</span>}
-            </div>
-            <nav className="outline-nav" aria-label="大纲">{headings.length ? headings.map(heading => <button className="pane-row outline-row" type="button"
+          <div className="outline-tabs" role="tablist" aria-label="大纲面板">
+            <button type="button" className="outline-tab" role="tab" aria-selected={outlineTab === 'outline'} onClick={() => patchView({ outlineTab: 'outline' })}>
+              <ListTree size="var(--icon-xs)" aria-hidden="true" /><span>大纲</span>
+              {headings.length > 0 && <span className="outline-tab-count">{headings.length}</span>}
+            </button>
+            <button type="button" className="outline-tab" role="tab" aria-selected={outlineTab === 'backlinks'} onClick={() => patchView({ outlineTab: 'backlinks' })}>
+              <Link2 size="var(--icon-xs)" aria-hidden="true" /><span>反链</span>
+              {backlinks.length > 0 && <span className="outline-tab-count">{backlinks.length}</span>}
+            </button>
+            <IconButton label="收起大纲" onClick={() => patchView({ outline: false })}><X size="calc(var(--icon-xs) + 1px)" /></IconButton>
+          </div>
+          <div className="outline-content" role="tabpanel">
+            {outlineTab === 'outline' ? (headings.length ? <nav className="outline-nav" aria-label="大纲">{headings.map(heading => <button className="pane-row outline-row" type="button"
               key={heading.id} title={heading.text} data-level={heading.level} data-current={anchor === heading.id || undefined}
               aria-current={anchor === heading.id ? 'location' : undefined}
               style={{ paddingInlineStart: (heading.level - 1) * 10 + 10 }}
@@ -773,31 +1053,23 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
                 setAnchor(heading.id);
                 if (mode === 'source') {
                   pendingJumpRef.current = heading.id;
-                  setMode('live');
+                  switchMode('live');
                 } else {
                   requestAnimationFrame(() => scrollHeadingIntoView(heading.id));
                 }
-              }}><span>{heading.text}</span></button>) : <p className="outline-empty">此笔记暂无标题小节</p>}</nav>
-            <div className="outline-section-label">
-              <span>反向链接</span>
-              {backlinks.length > 0 && <span className="outline-section-count">{backlinks.length}</span>}
-            </div>
-            <nav className="outline-backlinks" aria-label="反向链接">{backlinks.length ? backlinks.map(item =>
-              <button className="pane-row outline-row" type="button" key={item.path} title={item.path} onClick={() => open(item)}>
-                <FileText size="var(--icon-sm)" aria-hidden="true" />
-                <span>{label(item.name)}</span>
-              </button>)
-              : <p className="outline-empty">暂无其他笔记引用</p>}</nav>
+              }}><span>{heading.text}</span></button>)}</nav>
+              : <p className="outline-empty">此笔记暂无标题小节</p>)
+              : (backlinks.length ? <nav className="outline-backlinks" aria-label="反向链接">{backlinks.map(item =>
+                <button className="pane-row outline-row" type="button" key={item.path} title={item.path} onClick={() => open(item)}>
+                  <FileText size="var(--icon-sm)" aria-hidden="true" />
+                  <span>{label(item.name)}</span>
+                </button>)}</nav>
+                : <p className="outline-empty">暂无其他笔记引用</p>)}
           </div>
-          {activePath && editable && <footer className="outline-footer">
-            <button type="button" className="secondary ask-button" onClick={() => askAboutNote(activePath)}>
-              <Sparkles size="var(--icon-sm)" aria-hidden="true" />
-              <span>带入临时聊天</span>
-            </button>
-          </footer>}
         </ResizableOutline>}
       </div>
     </section>
+    {switcher && <QuickSwitcher entries={tree.entries} onOpen={open} onClose={() => setSwitcher(false)} />}
     {popup?.kind === 'settings' && <Modal title="知识库设置" onClose={close}>
       <div className="dialog-content settings-actions">
         <small><FolderOpen size="calc(var(--icon-sm) + 1px)" />当前目录　{library.name}</small>
@@ -808,34 +1080,27 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         {(dialogError || rootError) && <p className="dialog-error" role="alert">{dialogError || rootError}</p>}
       </div>
     </Modal>}
-    {popup?.kind === 'create' && <NewEntry parent={popup.parent} busy={busy} error={dialogError} onClose={close}
-      onCreate={(name, kind) => create(name, kind, popup.parent)} />}
-    {contextMenu && (
-      <EntryContextMenu
-        state={contextMenu}
-        onClose={() => setContextMenu(null)}
-        onAction={handleEntryAction}
-      />
-    )}
+    {popup?.kind === 'move' && <MoveEntry entries={popup.entries} folders={tree.entries.filter(item => item.kind === 'folder')}
+      busy={busy} error={dialogError} onClose={close} onMove={parent => moveEntries(popup.entries.map(target => ({ path: target.path, parent })))} />}
+    {popup?.kind === 'trash' && <Modal title="移到废纸篓" onClose={close}>
+      <div className="dialog-content">
+        {popup.entries.length === 1
+          ? <p>将「{popup.entries[0].name}」移到系统废纸篓？</p>
+          : <p>将以下 {popup.entries.length} 项移到系统废纸篓？<ul className="trash-list">{popup.entries.map(target => <li key={target.path}>{label(target.name)}</li>)}</ul></p>}
+        {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
+      </div>
+      <footer><button className="secondary" type="button" onClick={close}>取消</button>
+        <button className="danger" type="button" disabled={busy} onClick={() => void confirmTrash()}>移到废纸篓</button></footer>
+    </Modal>}
+    {popup?.kind === 'compare' && opened && <Modal title="查看差异" onClose={close} wide>
+      <div className="dialog-content compare"><div><h3>磁盘版本</h3><pre>{opened.external?.text ?? '文件已移走'}</pre></div>
+        <div><h3>本地草稿</h3><pre>{opened.text}</pre></div></div>
+    </Modal>}
     {toast && (
       <div className="notes-toast" role="status" aria-live="polite">
         <Check size={13} aria-hidden="true" />
         <span>{toast}</span>
       </div>
     )}
-    {(popup?.kind === 'rename' || popup?.kind === 'move') && <MoveEntry entry={popup.entry} rename={popup.kind === 'rename'}
-      folders={tree.entries.filter(item => item.kind === 'folder')} busy={busy} error={dialogError} onClose={close}
-      onMove={(parent, name) => move(popup.entry, parent, name)} />}
-    {popup?.kind === 'trash' && <Modal title="移到废纸篓" onClose={close}>
-      <div className="dialog-content"><p>将「{popup.entry.name}」移到系统废纸篓？</p>
-        {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
-      </div>
-      <footer><button className="secondary" type="button" onClick={close}>取消</button>
-        <button className="danger" type="button" disabled={busy} onClick={() => trash(popup.entry)}>移到废纸篓</button></footer>
-    </Modal>}
-    {popup?.kind === 'compare' && opened && <Modal title="查看差异" onClose={close} wide>
-      <div className="dialog-content compare"><div><h3>磁盘版本</h3><pre>{opened.external?.text ?? '文件已移走'}</pre></div>
-        <div><h3>本地草稿</h3><pre>{opened.text}</pre></div></div>
-    </Modal>}
   </main>;
 }

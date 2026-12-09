@@ -1,0 +1,84 @@
+/**
+ * Per-library view state (last opened note, editor mode, outline panel, expanded
+ * folders, scroll positions, sidebar width). Persisted by the extension host in
+ * `view.json` through the `setView` bridge method: the plugin iframe is sandboxed
+ * without `allow-same-origin`, so `localStorage` is not available here.
+ */
+export type ViewMode = 'live' | 'source';
+export type OutlineTab = 'outline' | 'backlinks';
+
+export type ViewState = {
+  lastPath: string;
+  mode: ViewMode;
+  outline: boolean;
+  outlineTab: OutlineTab;
+  /** `null` = never recorded (sidebar opens with Inbox expanded); `[]` = user collapsed everything. */
+  expanded: string[] | null;
+  scroll: Record<string, number>;
+  sidebarWidth: number | null;
+};
+
+export type ViewPatch = Partial<Omit<ViewState, 'scroll'>> & { scroll?: Record<string, number> };
+
+export const MAX_SCROLL_ENTRIES = 200;
+
+export const DEFAULT_VIEW_STATE: Readonly<ViewState> = Object.freeze({
+  lastPath: '',
+  mode: 'live',
+  outline: false,
+  outlineTab: 'outline',
+  expanded: null,
+  scroll: {},
+  sidebarWidth: null,
+});
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Lenient counterpart of the store's strict validator: unknown shapes fall back to defaults. */
+export function normalizeView(raw: unknown): ViewState {
+  const source = isPlainObject(raw) ? raw : {};
+  const text = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback);
+  const scroll: Record<string, number> = {};
+  if (isPlainObject(source.scroll)) {
+    for (const [key, value] of Object.entries(source.scroll)) {
+      if (Object.keys(scroll).length >= MAX_SCROLL_ENTRIES) break;
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) scroll[key] = value;
+    }
+  }
+  return {
+    lastPath: text(source.lastPath, DEFAULT_VIEW_STATE.lastPath),
+    mode: source.mode === 'source' ? 'source' : 'live',
+    outline: source.outline === true,
+    outlineTab: source.outlineTab === 'backlinks' ? 'backlinks' : 'outline',
+    expanded: Array.isArray(source.expanded)
+      ? [...new Set(source.expanded.filter((item): item is string => typeof item === 'string'))]
+      : null,
+    scroll,
+    sidebarWidth: typeof source.sidebarWidth === 'number' && Number.isFinite(source.sidebarWidth)
+      ? Math.round(source.sidebarWidth) : null,
+  };
+}
+
+/** Merge one or more scroll entries and keep only the most recent `MAX_SCROLL_ENTRIES`. */
+export function mergeScroll(
+  current: Record<string, number>,
+  patch: Record<string, number>,
+): Record<string, number> {
+  const merged = { ...current };
+  for (const [key, value] of Object.entries(patch)) {
+    delete merged[key];
+    if (Number.isFinite(value) && value >= 0) merged[key] = value;
+  }
+  const keys = Object.keys(merged);
+  for (const key of keys.slice(0, Math.max(0, keys.length - MAX_SCROLL_ENTRIES))) delete merged[key];
+  return merged;
+}
+
+export function scrollKey(mode: string, path: string): string {
+  return `${mode}:${path}`;
+}
+
+export function primaryModifier(): string {
+  return navigator.platform.includes('Mac') ? '⌘' : 'Ctrl';
+}

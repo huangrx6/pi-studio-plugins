@@ -12,8 +12,12 @@ import {
   type NodeViewProps,
 } from '@tiptap/react';
 import katex from 'katex';
-import { Check, Code2, Copy, Eye } from 'lucide-react';
-import { request, type LocalAsset } from './bridge';
+import 'katex/dist/katex.min.css';
+import {
+  Check, Code2, Copy, ExternalLink, Eye, FileSpreadsheet, FileText, FileType2, FolderSearch,
+  Image as ImageIcon, Maximize2, Paperclip, Pencil, Presentation,
+} from 'lucide-react';
+import { request, type AssetInfo, type LocalAsset } from './bridge';
 import type { Scheme } from './appearance';
 import {
   findInlineMathStart,
@@ -55,6 +59,10 @@ export type TyporaRenderContext = {
   from: string;
   library: string;
   scheme: Scheme;
+  onOpenEntry?: (path: string) => void;
+  onRevealFile?: (path: string) => void;
+  onOpenExternal?: (path: string) => void;
+  onZoomImage?: (payload: { src: string; title: string; path?: string }) => void;
 };
 
 let mermaidLoader: Promise<typeof import('mermaid')['default']> | null = null;
@@ -705,12 +713,41 @@ export function createTyporaInlineMath() {
   });
 }
 
+function formatEmbedBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const IMAGE_EXT_RE = /\.(?:png|gif|jpe?g|webp|avif|svg)$/i;
+const DOC_EXT_RE = /\.(?:pdf|xlsx|xls|csv|docx|pptx)$/i;
+
+function parseWikiEmbedRaw(raw: string): { target: string; anchor: string; alias: string; width?: number; height?: number } {
+  const pipe = raw.indexOf('|');
+  const head = (pipe === -1 ? raw : raw.slice(0, pipe)).trim();
+  const tail = pipe === -1 ? '' : raw.slice(pipe + 1).trim();
+  const hash = head.indexOf('#');
+  const target = (hash === -1 ? head : head.slice(0, hash)).trim();
+  const anchor = hash === -1 ? '' : head.slice(hash);
+  let width: number | undefined;
+  let height: number | undefined;
+  let alias = tail;
+  const dim = /^(\d+)(?:x(\d+))?$/i.exec(tail);
+  if (dim) {
+    width = Number(dim[1]);
+    if (dim[2]) height = Number(dim[2]);
+    alias = '';
+  }
+  return { target, anchor, alias, width, height };
+}
+
 function TyporaImageView({ node, selected, extension }: NodeViewProps) {
   const rawSrc = String(node.attrs.src || '');
   const alt = String(node.attrs.alt || '');
   const title = String(node.attrs.title || '');
   const isRemote = /^(?:https?:|data:|blob:)/i.test(rawSrc);
   const [resolvedSrc, setResolvedSrc] = useState(isRemote ? rawSrc : '');
+  const [resolvedPath, setResolvedPath] = useState('');
   const [failed, setFailed] = useState(false);
 
   const ctx: TyporaRenderContext | undefined = extension.options.renderContextRef?.current;
@@ -719,6 +756,7 @@ function TyporaImageView({ node, selected, extension }: NodeViewProps) {
     if (!rawSrc) return;
     if (isRemote) {
       setResolvedSrc(rawSrc);
+      setResolvedPath('');
       setFailed(false);
       return;
     }
@@ -729,6 +767,7 @@ function TyporaImageView({ node, selected, extension }: NodeViewProps) {
         if (!alive) return;
         if (asset.dataUrl) {
           setResolvedSrc(asset.dataUrl);
+          setResolvedPath(asset.path || '');
           setFailed(false);
         } else {
           setFailed(true);
@@ -745,7 +784,30 @@ function TyporaImageView({ node, selected, extension }: NodeViewProps) {
       {failed ? (
         <span className="typora-image-fallback">图片无法加载：{rawSrc}</span>
       ) : resolvedSrc ? (
-        <img src={resolvedSrc} alt={alt} title={title || alt} draggable={false} />
+        <div className="typora-image-frame">
+          <img
+            src={resolvedSrc}
+            alt={alt}
+            title={title || alt}
+            draggable={false}
+            onClick={() => ctx?.onZoomImage?.({ src: resolvedSrc, title: alt || title || rawSrc, path: resolvedPath || undefined })}
+          />
+          <div className="typora-image-actions">
+            <button type="button" title="放大查看" onClick={() => ctx?.onZoomImage?.({ src: resolvedSrc, title: alt || title || rawSrc, path: resolvedPath || undefined })}>
+              <Maximize2 size={12} />
+            </button>
+            {resolvedPath && ctx?.onOpenEntry && (
+              <button type="button" title="在图片编辑器中打开" onClick={() => ctx.onOpenEntry?.(resolvedPath)}>
+                <Pencil size={12} />
+              </button>
+            )}
+            {resolvedPath && ctx?.onRevealFile && (
+              <button type="button" title="在文件管理器中显示" onClick={() => ctx.onRevealFile?.(resolvedPath)}>
+                <FolderSearch size={12} />
+              </button>
+            )}
+          </div>
+        </div>
       ) : (
         <span className="typora-image-fallback">正在加载图片…</span>
       )}
@@ -764,6 +826,317 @@ export function createTyporaImage(renderContextRef: { current: TyporaRenderConte
     },
     addNodeView() {
       return ReactNodeViewRenderer(TyporaImageView);
+    },
+  });
+}
+
+const EMBED_DOC_ICONS: Record<string, typeof FileText> = {
+  pdf: FileText,
+  spreadsheet: FileSpreadsheet,
+  docx: FileType2,
+  pptx: Presentation,
+  image: ImageIcon,
+};
+
+function TyporaWikiEmbedView({ node, updateAttributes, deleteNode, selected, editor, extension, getPos }: NodeViewProps) {
+  const raw = String(node.attrs.raw || '');
+  const parsed = useMemo(() => parseWikiEmbedRaw(raw), [raw]);
+  const isImage = IMAGE_EXT_RE.test(parsed.target);
+  const isDoc = DOC_EXT_RE.test(parsed.target);
+  const ctx: TyporaRenderContext | undefined = extension.options.renderContextRef?.current;
+
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(raw);
+  const [imageUrl, setImageUrl] = useState('');
+  const [resolvedPath, setResolvedPath] = useState('');
+  const [info, setInfo] = useState<AssetInfo | null>(null);
+  const [failed, setFailed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { setDraft(raw); }, [raw]);
+  useEffect(() => {
+    if (editing) requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.select(); });
+  }, [editing]);
+
+  useEffect(() => {
+    if (!parsed.target || !ctx?.library) return;
+    let alive = true;
+    setFailed(false);
+    if (isImage) {
+      setImageUrl('');
+      void request<LocalAsset>('asset', { from: ctx.from, href: parsed.target, library: ctx.library })
+        .then((res) => {
+          if (!alive) return;
+          if (res.dataUrl) {
+            setImageUrl(res.dataUrl);
+            setResolvedPath(res.path || '');
+          } else {
+            setFailed(true);
+          }
+        })
+        .catch(() => { if (alive) setFailed(true); });
+    } else if (isDoc) {
+      setInfo(null);
+      void request<AssetInfo>('assetInfo', { from: ctx.from, href: parsed.target, library: ctx.library })
+        .then((res) => {
+          if (!alive) return;
+          setInfo(res);
+          setResolvedPath(res.path || '');
+          if (!res.exists) setFailed(true);
+        })
+        .catch(() => { if (alive) setFailed(true); });
+    }
+    return () => { alive = false; };
+  }, [parsed.target, isImage, isDoc, ctx?.from, ctx?.library]);
+
+  function finishEdit(commit: boolean) {
+    setEditing(false);
+    if (commit) {
+      const next = draft.trim();
+      if (!next) {
+        deleteNode();
+        editor.commands.focus();
+        return;
+      }
+      if (next !== raw) updateAttributes({ raw: next });
+    } else {
+      setDraft(raw);
+    }
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (typeof pos === 'number') editor.chain().focus().setTextSelection(pos + node.nodeSize).run();
+    else editor.commands.focus();
+  }
+
+  if (editing && editor.isEditable) {
+    return (
+      <NodeViewWrapper
+        as="span"
+        className="typora-embed-editor"
+        contentEditable={false}
+        onMouseDown={(e: MouseEvent) => e.stopPropagation()}
+        onClick={(e: MouseEvent) => e.stopPropagation()}
+      >
+        <span className="typora-inline-math-delim">![[</span>
+        <input
+          ref={inputRef}
+          type="text"
+          className="typora-inline-math-input"
+          aria-label="编辑嵌入目标"
+          spellCheck={false}
+          value={draft}
+          size={Math.max(10, Math.min(54, draft.length + 2))}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => finishEdit(true)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); finishEdit(true); }
+            else if (e.key === 'Escape') { e.preventDefault(); finishEdit(false); }
+            else if (e.key === 'Backspace' && draft === '') { e.preventDefault(); setEditing(false); deleteNode(); editor.commands.focus(); }
+          }}
+        />
+        <span className="typora-inline-math-delim">]]</span>
+      </NodeViewWrapper>
+    );
+  }
+
+  if (isImage) {
+    const caption = parsed.alias || '';
+    const imgStyle = parsed.width ? { width: `${parsed.width}px`, ...(parsed.height ? { height: `${parsed.height}px` } : {}) } : undefined;
+    return (
+      <NodeViewWrapper
+        as="span"
+        className={`typora-image-wrap typora-wiki-image${selected ? ' is-selected' : ''}`}
+        contentEditable={false}
+      >
+        {failed ? (
+          <span className="typora-image-fallback" onDoubleClick={() => editor.isEditable && setEditing(true)}>
+            图片未找到：![[{raw}]]
+            {editor.isEditable && (
+              <button type="button" className="typora-embed-mini-btn" onClick={() => setEditing(true)}>编辑</button>
+            )}
+          </span>
+        ) : imageUrl ? (
+          <span className="typora-image-frame">
+            <img
+              src={imageUrl}
+              alt={caption || parsed.target}
+              title={resolvedPath || parsed.target}
+              style={imgStyle}
+              draggable={false}
+              onClick={() => ctx?.onZoomImage?.({ src: imageUrl, title: caption || parsed.target, path: resolvedPath || undefined })}
+            />
+            <span className="typora-image-actions">
+              <button type="button" title="放大查看" onClick={() => ctx?.onZoomImage?.({ src: imageUrl, title: caption || parsed.target, path: resolvedPath || undefined })}>
+                <Maximize2 size={12} />
+              </button>
+              {resolvedPath && ctx?.onOpenEntry && (
+                <button type="button" title="打开并编辑图片" onClick={() => ctx.onOpenEntry?.(resolvedPath)}>
+                  <ImageIcon size={12} />
+                </button>
+              )}
+              {editor.isEditable && (
+                <button type="button" title="编辑嵌入语法 / 宽度（如 |480）" onClick={() => setEditing(true)}>
+                  <Pencil size={12} />
+                </button>
+              )}
+              {resolvedPath && ctx?.onRevealFile && (
+                <button type="button" title="在文件管理器中显示" onClick={() => ctx.onRevealFile?.(resolvedPath)}>
+                  <FolderSearch size={12} />
+                </button>
+              )}
+            </span>
+          </span>
+        ) : (
+          <span className="typora-image-fallback">正在加载图片：{parsed.target}…</span>
+        )}
+        {caption && <span className="typora-image-caption">{caption}</span>}
+      </NodeViewWrapper>
+    );
+  }
+
+  if (isDoc) {
+    const Icon = EMBED_DOC_ICONS[info?.kind || ''] || Paperclip;
+    const extBadge = (info?.ext || parsed.target.slice(parsed.target.lastIndexOf('.'))).replace(/^\./, '').toUpperCase();
+    return (
+      <NodeViewWrapper
+        as="span"
+        className={`typora-embed-card${selected ? ' is-selected' : ''}${failed ? ' is-missing' : ''}`}
+        contentEditable={false}
+      >
+        <span className="typora-embed-card-icon"><Icon size={16} aria-hidden="true" /></span>
+        <span className="typora-embed-card-body">
+          <span className="typora-embed-card-name">{parsed.alias || info?.name || parsed.target}</span>
+          <span className="typora-embed-card-meta">
+            <span>{extBadge}</span>
+            {info?.exists && <><span>·</span><span>{formatEmbedBytes(info.size)}</span><span>·</span><span className="typora-embed-card-path">{info.path}</span></>}
+            {failed && <span>· 未在库中找到此附件</span>}
+          </span>
+        </span>
+        <span className="typora-embed-actions">
+          {resolvedPath && ctx?.onOpenEntry && (
+            <button type="button" className="typora-embed-btn is-primary" onClick={() => ctx.onOpenEntry?.(resolvedPath)}>
+              <Eye size={12} /><span>打开编辑</span>
+            </button>
+          )}
+          {resolvedPath && ctx?.onOpenExternal && (
+            <button type="button" className="typora-embed-btn" title="用系统应用打开" onClick={() => ctx.onOpenExternal?.(resolvedPath)}>
+              <ExternalLink size={12} />
+            </button>
+          )}
+          {resolvedPath && ctx?.onRevealFile && (
+            <button type="button" className="typora-embed-btn" title="在文件管理器中显示" onClick={() => ctx.onRevealFile?.(resolvedPath)}>
+              <FolderSearch size={12} />
+            </button>
+          )}
+          {editor.isEditable && (
+            <button type="button" className="typora-embed-btn" title="编辑嵌入语法" onClick={() => setEditing(true)}>
+              <Pencil size={12} />
+            </button>
+          )}
+        </span>
+      </NodeViewWrapper>
+    );
+  }
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={`typora-embed-chip${selected ? ' is-selected' : ''}`}
+      contentEditable={false}
+      title={editor.isEditable ? '双击编辑嵌入语法' : undefined}
+      onDoubleClick={() => editor.isEditable && setEditing(true)}
+    >
+      <Paperclip size={12} aria-hidden="true" />
+      <span>{raw}</span>
+    </NodeViewWrapper>
+  );
+}
+
+const WIKI_EMBED_START_RE = /^!\[\[([^\]\r\n]+)\]\]/;
+
+export function createTyporaWikiEmbed(renderContextRef: { current: TyporaRenderContext }) {
+  return Node.create({
+    name: 'wikiEmbed',
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+
+    addOptions() {
+      return { renderContextRef };
+    },
+
+    addAttributes() {
+      return {
+        raw: { default: '' },
+      };
+    },
+
+    parseHTML() {
+      return [
+        {
+          tag: 'span[data-wiki-embed]',
+          getAttrs: (el) => {
+            if (!(el instanceof HTMLElement)) return false;
+            return { raw: el.getAttribute('data-raw') ?? '' };
+          },
+        },
+      ];
+    },
+
+    renderHTML({ HTMLAttributes, node }) {
+      const raw = String(node.attrs.raw ?? '');
+      return ['span', { ...HTMLAttributes, 'data-wiki-embed': '', 'data-raw': raw }, `![[${raw}]]`];
+    },
+
+    markdownTokenName: 'wikiEmbed',
+
+    markdownTokenizer: {
+      name: 'wikiEmbed',
+      level: 'inline' as const,
+      start(src: string) {
+        return src.indexOf('![[');
+      },
+      tokenize(src: string) {
+        const match = WIKI_EMBED_START_RE.exec(src);
+        if (!match) return undefined;
+        return {
+          type: 'wikiEmbed',
+          raw: match[0],
+          targetRaw: match[1],
+        };
+      },
+    },
+
+    parseMarkdown(token) {
+      return {
+        type: 'wikiEmbed',
+        attrs: { raw: String(token.targetRaw ?? '') },
+      };
+    },
+
+    renderMarkdown(node) {
+      return `![[${String(node.attrs?.raw ?? '')}]]`;
+    },
+
+    addInputRules() {
+      return [
+        new InputRule({
+          find: /!\[\[([^\]\r\n]+)\]\]$/,
+          handler: ({ state, range, match }) => {
+            const { tr } = state;
+            const $from = tr.doc.resolve(range.from);
+            if ($from.parent.type.spec.code) return null;
+            const raw = String(match[1] ?? '').trim();
+            if (!raw) return null;
+            tr.replaceWith(range.from, range.to, this.type.create({ raw }));
+          },
+        }),
+      ];
+    },
+
+    addNodeView() {
+      return ReactNodeViewRenderer(TyporaWikiEmbedView);
     },
   });
 }

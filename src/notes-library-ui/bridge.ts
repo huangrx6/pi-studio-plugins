@@ -6,11 +6,30 @@ export type Kind = 'folder' | 'markdown' | 'html' | 'image' | 'pdf' | 'spreadshe
 export type Library = { id: string; name: string };
 export type Section = { id: string; name: string };
 export type Entry = { path: string; parent: string; name: string; kind: Kind; section?: string };
-export type Tree = { entries: Entry[]; sections: Record<string, string>; partial: boolean };
+export type Tree = {
+  entries: Entry[];
+  sections: Record<string, string>;
+  partial: boolean;
+  hasObsidian?: boolean;
+  attachmentFolder?: string;
+};
 export type Note = { path: string; format: 'markdown' | 'html'; text: string; revision: string; modifiedAt: string };
-export type Search = { matches: Array<Entry & { excerpt: string }>; partial: boolean };
+export type SearchHit = { start: number; end: number };
+export type Search = {
+  matches: Array<Entry & { excerpt: string; excerptStart?: number; hits?: SearchHit[]; matchCount?: number }>;
+  partial: boolean;
+};
 export type Save = { status: 'saved'; note: Note } | { status: 'conflict'; current: Note | null };
 export type LocalAsset = { path: string; dataUrl?: string; css?: string; js?: string };
+export type AssetInfo = {
+  exists: boolean;
+  path: string;
+  name: string;
+  kind: string;
+  ext: string;
+  size: number;
+  modifiedAt: string;
+};
 export type AttachmentData = {
   path: string;
   name: string;
@@ -19,12 +38,16 @@ export type AttachmentData = {
   mimeType: string;
   size: number;
   modifiedAt: string;
+  revision?: string;
   dataUrl?: string;
   text?: string;
   tooLarge?: boolean;
   limitBytes?: number;
 };
-type Snapshot = { library: Library | null; sections: Section[]; revision: number; appearance?: Appearance };
+export type SaveAttachmentResult =
+  | { status: 'saved'; attachment: Omit<AttachmentData, 'dataUrl' | 'text'> }
+  | { status: 'conflict'; current: AttachmentData | null };
+type Snapshot = { library: Library | null; sections: Section[]; revision: number; appearance?: Appearance; view?: unknown };
 
 const PROTOCOL = 'pi-studio:ext-view:v1';
 let nextRequest = 0;
@@ -94,6 +117,13 @@ export function label(name: string) {
   return name.replace(/\.(?:md|markdown|html?)$/i, '');
 }
 
+export function fileManagerName(): string {
+  const platform = typeof navigator !== 'undefined' ? (navigator.platform || navigator.userAgent || '') : '';
+  if (/mac/i.test(platform)) return 'Finder';
+  if (/win/i.test(platform)) return '资源管理器';
+  return '文件管理器';
+}
+
 export function notePath(from: string, link: string) {
   if (!link || link.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(link)) return '';
   const parts = from.split('/').slice(0, -1);
@@ -107,3 +137,8 @@ export function notePath(from: string, link: string) {
   }
   return parts.join('/');
 }
+
+/** Shared in-app drag payload so files dragged from the sidebar tree can be dropped into the Markdown editor. */
+let activeDraggedEntries: Entry[] = [];
+export function setDraggedEntries(entries: Entry[]) { activeDraggedEntries = entries; }
+export function getDraggedEntries(): Entry[] { return activeDraggedEntries; }

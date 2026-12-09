@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Code2, FileText, Folder, X } from 'lucide-react';
+import { Folder, X } from 'lucide-react';
 import type { Entry } from './bridge';
 
 type ModalProps = { title: string; onClose: () => void; children: ReactNode; wide?: boolean };
@@ -13,78 +13,37 @@ export function Modal({ title, onClose, children, wide }: ModalProps) {
   </dialog>;
 }
 
-const KINDS = [
-  { id: 'markdown', label: 'Markdown', icon: FileText, extension: '.md' },
-  { id: 'html', label: 'HTML', icon: Code2, extension: '.html' },
-  { id: 'folder', label: '文件夹', icon: Folder, extension: '' },
-] as const;
-export type CreateKind = typeof KINDS[number]['id'];
-
 type MutationDialogProps = { busy: boolean; error: string; onClose: () => void };
 
-export function NewEntry({ parent, busy, error, onClose, onCreate }: MutationDialogProps & {
-  parent: string;
-  onCreate: (name: string, kind: CreateKind) => void;
-}) {
-  const [kind, setKind] = useState<CreateKind>('markdown');
-  const [name, setName] = useState('');
-  const extension = KINDS.find(item => item.id === kind)!.extension;
-  function create() {
-    if (busy || !name.trim()) return;
-    const nameWithExtension = kind === 'folder' || /\.(md|markdown|html?)$/i.test(name) ? name.trim() : name.trim() + extension;
-    onCreate(nameWithExtension, kind);
-  }
-  return <Modal title="新建" onClose={onClose}>
-      <div className="dialog-content">
-        <div className="entry-kinds" role="group" aria-label="文件类型">
-          {KINDS.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={kind === id}
-            onClick={() => setKind(id)}><Icon size="var(--icon-md)" />{label}</button>)}
-        </div>
-        <label className="dialog-field">{kind === 'folder' ? '文件夹名' : '标题'}
-          <input aria-label={kind === 'folder' ? '文件夹名' : '标题'} autoFocus maxLength={150} value={name}
-            placeholder={kind === 'folder' ? '输入文件夹名' : '输入笔记标题'}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) create(); }}
-            onChange={event => setName(event.target.value)} />
-        </label>
-        <small className="dialog-location"><Folder size="var(--icon-sm)" />{parent || '知识库根目录'}</small>
-        {error && <p className="dialog-error" role="alert">{error}</p>}
-      </div>
-      <footer><button className="secondary" type="button" disabled={busy} onClick={onClose}>取消</button>
-        <button className="primary" type="button" disabled={busy || !name.trim()} onClick={create}>创建</button></footer>
-  </Modal>;
-}
-
-export function MoveEntry({ entry, folders, rename, busy, error, onClose, onMove }: MutationDialogProps & {
-  entry: Entry;
+/** Move one or more entries into another folder. Renames happen inline in the tree. */
+export function MoveEntry({ entries, folders, busy, error, onClose, onMove }: MutationDialogProps & {
+  entries: Entry[];
   folders: Entry[];
-  rename: boolean;
-  onMove: (parent: string, name: string) => void;
+  onMove: (parent: string) => void;
 }) {
-  const [name, setName] = useState(entry.name);
-  const [parent, setParent] = useState(entry.parent);
+  const [parent, setParent] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState('');
-  const choices = folders.filter(folder => folder.path !== entry.path && !folder.path.startsWith(entry.path + '/')
+  const excluded = new Set(entries.map(entry => entry.path));
+  const choices = folders.filter(folder => !excluded.has(folder.path)
+    && !entries.some(entry => folder.path.startsWith(entry.path + '/'))
     && folder.path.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const disabled = busy || !name.trim() || (name === entry.name && parent === entry.parent);
-  function apply() { if (!disabled) onMove(parent, name.trim()); }
-  return <Modal title={rename ? '重命名' : '移动到'} onClose={onClose}>
+  const unchanged = parent !== undefined && entries.every(entry => entry.parent === parent);
+  const disabled = busy || parent === undefined || unchanged;
+  const title = entries.length > 1 ? `移动 ${entries.length} 项到` : `移动「${entries[0].name}」到`;
+  return <Modal title={title} onClose={onClose}>
       <div className="dialog-content">
-        {rename ? <label className="dialog-field">名称
-          <input autoFocus value={name} maxLength={160} onChange={event => setName(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) apply(); }} />
-        </label> : <>
-          <label className="dialog-field">目标文件夹
-            <input autoFocus placeholder="搜索文件夹" value={query} onChange={event => setQuery(event.target.value)} />
-          </label>
-          <div className="folder-choices" role="group" aria-label="目标目录">
-            {!query && <button type="button" aria-pressed={parent === ''} onClick={() => setParent('')}><Folder size="var(--icon-sm)" />知识库根目录</button>}
-            {choices.map(folder => <button key={folder.path} type="button" aria-pressed={parent === folder.path}
-              onClick={() => setParent(folder.path)}><Folder size="var(--icon-sm)" />{folder.path.replaceAll('/', ' / ')}</button>)}
-          </div>
-        </>}
+        <label className="dialog-field">目标文件夹
+          <input autoFocus placeholder="搜索文件夹" value={query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && !disabled) onMove(parent!); }} />
+        </label>
+        <div className="folder-choices" role="group" aria-label="目标目录">
+          {!query && <button type="button" aria-pressed={parent === ''} onClick={() => setParent('')}><Folder size="var(--icon-sm)" />知识库根目录</button>}
+          {choices.map(folder => <button key={folder.path} type="button" aria-pressed={parent === folder.path}
+            onClick={() => setParent(folder.path)}><Folder size="var(--icon-sm)" />{folder.path.replaceAll('/', ' / ')}</button>)}
+        </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}
       </div>
       <footer><button className="secondary" type="button" disabled={busy} onClick={onClose}>取消</button>
-        <button className="primary" type="button" disabled={disabled} onClick={apply}>{rename ? '保存名称' : '移动'}</button></footer>
+        <button className="primary" type="button" disabled={disabled} onClick={() => onMove(parent!)}>移动</button></footer>
   </Modal>;
 }

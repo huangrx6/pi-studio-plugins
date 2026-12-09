@@ -43,7 +43,7 @@ export function Breadcrumb({ path }: { path: string }) {
     <span>{part}</span>
   </span>);
 
-  if (!pieces.length) return <strong className="breadcrumb-empty">知识库</strong>;
+  if (!pieces.length) return null;
   return <div className="breadcrumb-track" ref={trackRef} title={pieces.join(' / ')} data-compact={compact}>
     <div className="breadcrumb-measure" ref={measureRef} aria-hidden="true">{ordinary}</div>
     <nav className="breadcrumb-visible" aria-label="当前文件路径">

@@ -1,5 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import { noteError, NotesError, openNotesStore, SECTIONS } from './notes-store.mjs';
 
 const require = createRequire(import.meta.url);
@@ -21,6 +25,40 @@ function desktop() {
     showItemInFolder: file => shell.showItemInFolder(file),
     writeClipboard: text => clipboard.writeText(String(text ?? '')),
     openExternal: url => shell.openExternal(url),
+    async saveFile({ title, defaultPath, filters }) {
+      const parent = BrowserWindow.getFocusedWindow();
+      const options = { title, defaultPath, filters };
+      const res = await (parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options));
+      return res.canceled ? null : res.filePath;
+    },
+    async printHtmlToPdf(html, { pageSize = 'A4', landscape = false } = {}) {
+      const tmpFile = path.join(os.tmpdir(), `pi-notes-export-${randomUUID()}.html`);
+      await fs.writeFile(tmpFile, html, 'utf8');
+      const win = new BrowserWindow({
+        show: false,
+        width: 1024,
+        height: 1400,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          javascript: false,
+        },
+      });
+      try {
+        await win.loadFile(tmpFile);
+        const pdfBytes = await win.webContents.printToPDF({
+          printBackground: true,
+          pageSize,
+          landscape: Boolean(landscape),
+          margins: { top: 0.55, bottom: 0.55, left: 0.55, right: 0.55 },
+        });
+        return pdfBytes;
+      } finally {
+        if (!win.isDestroyed()) win.destroy();
+        await fs.rm(tmpFile, { force: true }).catch(() => {});
+      }
+    },
   };
 }
 
@@ -79,7 +117,7 @@ export async function activate({ dataDirectory }, native = desktop) {
   let debounce;
   let poll;
   let choosing = false;
-  const read = () => ({ viewData: { ...store.state(), appearance: store.viewAppearance(), sections, revision } });
+  const read = () => ({ viewData: { ...store.state(), appearance: store.viewAppearance(), view: store.readView(), sections, revision } });
 
   function publish() {
     for (const refresh of subscribers) {
@@ -140,13 +178,46 @@ export async function activate({ dataDirectory }, native = desktop) {
           publish();
           return settings;
         }
+        case 'setView': return await store.setView(params);
         case 'read': return await store.read(path, library);
         case 'readAttachment': return await store.readAttachment({ path, library });
+        case 'saveAttachment': changed = await store.saveAttachment(params); break;
         case 'readDraft': return await store.readDraft(params);
         case 'writeDraft': return await store.writeDraft(params);
         case 'search': return await store.search(query, { library, section, signal: context.signal });
         case 'backlinks': return await store.backlinks(path, { library, signal: context.signal });
         case 'asset': return await store.asset(params);
+        case 'assetInfo': return await store.assetInfo(params);
+        case 'exportPdf': {
+          const html = typeof params.html === 'string' ? params.html : '';
+          if (!html || Buffer.byteLength(html, 'utf8') > 15 * 1024 * 1024) throw new NotesError('导出内容为空或过大。');
+          const stem = String(params.title || 'note').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'note';
+          const target = await native().saveFile({
+            title: '导出为 PDF',
+            defaultPath: `${stem}.pdf`,
+            filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+          });
+          if (!target) return { saved: false, canceled: true };
+          const pdfBytes = await native().printHtmlToPdf(html, {
+            pageSize: params.pageSize === 'Letter' ? 'Letter' : 'A4',
+            landscape: Boolean(params.landscape),
+          });
+          await fs.writeFile(target, pdfBytes);
+          return { saved: true, filePath: target };
+        }
+        case 'exportHtml': {
+          const html = typeof params.html === 'string' ? params.html : '';
+          if (!html || Buffer.byteLength(html, 'utf8') > 15 * 1024 * 1024) throw new NotesError('导出内容为空或过大。');
+          const stem = String(params.title || 'note').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'note';
+          const target = await native().saveFile({
+            title: '导出为 HTML',
+            defaultPath: `${stem}.html`,
+            filters: [{ name: 'HTML 网页', extensions: ['html'] }],
+          });
+          if (!target) return { saved: false, canceled: true };
+          await fs.writeFile(target, html, 'utf8');
+          return { saved: true, filePath: target };
+        }
         case 'openFile': return await store.openFile(params, target => native().openPath(target));
         case 'revealFile': return await store.revealFile(params, target => native().showItemInFolder(target));
         case 'copyFullPath': return await store.copyFullPath(params, text => native().writeClipboard(text));
@@ -162,7 +233,9 @@ export async function activate({ dataDirectory }, native = desktop) {
         case 'save': changed = await store.save(params); break;
         case 'create': changed = await store.create(params); break;
         case 'move': changed = await store.move(params); break;
+        case 'moveMany': changed = await store.moveMany(params); break;
         case 'duplicate': changed = await store.duplicate(params); break;
+        case 'uploadAsset': changed = await store.uploadAsset(params); break;
         case 'trash': changed = await store.trash(params, target => native().trashItem(target)); break;
         case 'initialize': changed = await store.initialize(params, spec); break;
         default: throw new NotesError('知识库操作无效。');

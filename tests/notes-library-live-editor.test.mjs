@@ -4,177 +4,134 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { openNotesStore } from '../packages/notes-library/extension/notes-store.mjs';
-import {
-  applyInlineWrap,
-  extractHeadingsFromBlocks,
-  filterSlashCommands,
-  handleStructuralEnter,
-  needsInlineLivePreview,
-  parseMarkdownBlocks,
-  serializeMarkdownBlocks,
-  splitFrontmatter,
-  toggleTaskCheckboxInBlock,
-} from '../src/notes-library-ui/markdown-blocks.ts';
-import {
-  buildScrollSyncAnchors,
-  extractMarkdownHeadingLines,
-  mapScrollPosition,
-} from '../src/notes-library-ui/scroll-sync.ts';
+import { splitFrontmatter } from '../src/notes-library-ui/frontmatter.ts';
+import { mergeScroll, normalizeView, scrollKey } from '../src/notes-library-ui/viewState.ts';
 
-test('frontmatter + complex markdown blocks round-trip losslessly (LF and CRLF)', () => {
-  const sample = [
-    '---',
-    'title: 架构笔记',
-    'tags: [pi-studio, notes]',
-    '---',
-    '',
-    '# 一级标题',
-    '',
-    '普通段落包含 **加粗** 和 [[双向链接|展示名]]。',
-    '',
-    '- [ ] 任务一',
-    '- [x] 任务二',
-    '  - 子任务',
-    '',
-    '> [!NOTE]',
-    '> 提示卡片内容',
-    '',
-    '| 列 A | 列 B |',
-    '| --- | --- |',
-    '| 1 | 2 |',
-    '',
-    '```mermaid',
-    'flowchart LR',
-    '  A --> B',
-    '```',
-    '',
-    '$$',
-    'E = mc^2',
-    '$$',
-    '',
-    '---',
-    '',
-    '结尾段落',
-  ].join('\n');
-
-  for (const input of [sample, sample.replace(/\n/g, '\r\n')]) {
-    const { frontmatterRaw, body, eol } = splitFrontmatter(input);
-    const blocks = parseMarkdownBlocks(body);
-    assert.deepEqual(
-      blocks.map((b) => b.kind),
-      ['heading', 'paragraph', 'list', 'blockquote', 'table', 'code', 'math', 'hr', 'paragraph'],
-    );
-    const rebuilt = serializeMarkdownBlocks(blocks, frontmatterRaw, eol);
-    assert.equal(rebuilt, input);
-  }
-});
-
-test('toggleTaskCheckboxInBlock flips only the targeted checkbox', () => {
-  const block = '- [ ] 第一项\n- [x] 第二项\n- [ ] 第三项';
-  const next = toggleTaskCheckboxInBlock(block, 2);
-  assert.equal(next, '- [ ] 第一项\n- [x] 第二项\n- [x] 第三项');
-  const back = toggleTaskCheckboxInBlock(next, 1);
-  assert.equal(back, '- [ ] 第一项\n- [ ] 第二项\n- [x] 第三项');
-});
-
-test('applyInlineWrap wraps, inserts placeholder, and unwraps cleanly', () => {
-  const wrapped = applyInlineWrap('hello world', 6, 11, '**');
-  assert.equal(wrapped.text, 'hello **world**');
-  assert.equal(wrapped.start, 8);
-  assert.equal(wrapped.end, 13);
-
-  const unwrapped = applyInlineWrap(wrapped.text, wrapped.start, wrapped.end, '**');
-  assert.equal(unwrapped.text, 'hello world');
-  assert.equal(unwrapped.start, 6);
-  assert.equal(unwrapped.end, 11);
-
-  const emptySel = applyInlineWrap('abc', 3, 3, '`', '`', 'code');
-  assert.equal(emptySel.text, 'abc`code`');
-  assert.equal(emptySel.text.slice(emptySel.start, emptySel.end), 'code');
-});
-
-test('handleStructuralEnter continues lists/quotes and exits on empty marker', () => {
-  const todo = handleStructuralEnter('- [x] 完成调研', 10);
-  assert.equal(todo.handled, true);
-  assert.equal(todo.action, 'continue');
-  assert.equal(todo.text, '- [x] 完成调研\n- [ ] ');
-
-  const ordered = handleStructuralEnter('1. 第一步', 6);
-  assert.equal(ordered.handled, true);
-  assert.equal(ordered.action, 'continue');
-  assert.equal(ordered.text, '1. 第一步\n2. ');
-
-  const exit = handleStructuralEnter('- 第一项\n- ', 8);
-  assert.equal(exit.handled, true);
-  assert.equal(exit.action, 'exit');
-  assert.equal(exit.before, '- 第一项');
-  assert.equal(exit.after, '');
-});
-
-test('extractHeadingsFromBlocks generates unique slugs and detects live preview blocks', () => {
-  const blocks = parseMarkdownBlocks('# 概览\n\n## [[文档|链接标题]]\n\n## 概览\n\n```mermaid\ngraph TD\nA-->B\n```');
-  const headings = extractHeadingsFromBlocks(blocks);
+test('normalizeView coerces malformed snapshots to defaults and mergeScroll keeps the 200 most-recent entries', () => {
+  const defaults = { lastPath: '', mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null };
+  assert.deepEqual(normalizeView(undefined), defaults);
+  assert.deepEqual(normalizeView('garbage'), defaults);
   assert.deepEqual(
-    headings.map((h) => ({ id: h.id, text: h.text, level: h.level })),
-    [
-      { id: '概览', text: '概览', level: 1 },
-      { id: '链接标题', text: '链接标题', level: 2 },
-      { id: '概览-3', text: '概览', level: 2 },
-    ],
+    normalizeView({
+      lastPath: 'a.md', mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x', 'x', 3],
+      scroll: { 'live:a.md': 50, bad: 'x', neg: -1 }, sidebarWidth: 300.4,
+    }),
+    { lastPath: 'a.md', mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x'], scroll: { 'live:a.md': 50 }, sidebarWidth: 300 },
   );
-  assert.equal(needsInlineLivePreview(blocks[0]), false);
-  assert.equal(needsInlineLivePreview(blocks[3]), true);
-  assert.ok(filterSlashCommands('mermaid').some((c) => c.id === 'mermaid'));
-  assert.ok(filterSlashCommands('表格').some((c) => c.id === 'table'));
+  assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).mode, 'live');
+  assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).outlineTab, 'outline');
+  assert.equal(normalizeView({ sidebarWidth: Infinity }).sidebarWidth, null);
+  assert.equal(scrollKey('live', '01 Projects/a.md'), 'live:01 Projects/a.md');
+
+  let scroll = {};
+  for (let i = 0; i < 200; i += 1) scroll = mergeScroll(scroll, { [`k${i}`]: i });
+  assert.equal(Object.keys(scroll).length, 200);
+  // Touching an existing entry moves it to the end; adding one more evicts the oldest.
+  scroll = mergeScroll(scroll, { k199: 999, k200: 200, junk: NaN });
+  assert.equal(Object.keys(scroll).length, 200);
+  assert.equal(scroll.k0, undefined);
+  assert.equal(scroll.k199, 999);
+  assert.equal(scroll.k200, 200);
+  assert.equal(scroll.junk, undefined);
 });
 
-test('split scroll sync extracts heading lines outside frontmatter/code fences and maps bidirectionally', () => {
-  const md = [
-    '---',
-    'title: 长文档',
-    '---',
-    '# 第一章',
-    '正文',
-    '```md',
-    '# 代码块里的假标题',
-    '```',
-    '## 第二章',
-    '内容',
-    '## 第三章',
-  ].join('\n');
-  assert.deepEqual(extractMarkdownHeadingLines(md), [3, 8, 10]);
-
-  const anchors = buildScrollSyncAnchors({
-    editorMaxScroll: 1000,
-    previewMaxScroll: 2400,
-    editorScrollHeight: 1600,
-    editorPaddingTop: 32,
-    editorLineCount: 100,
-    headingLines: [10, 50, 80],
-    previewHeadingOffsets: [200, 1400, 2100],
+test('view state persists to view.json, validates patches, prunes scroll entries, and resets path-bound fields on bind', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'notes-view-'));
+  const root2 = await fs.mkdtemp(path.join(os.tmpdir(), 'notes-view2-'));
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'notes-view-data-'));
+  t.after(async () => {
+    for (const dir of [root, root2, dataDir]) await fs.rm(dir, { recursive: true, force: true });
   });
-  assert.equal(anchors[0].editor, 0);
-  assert.equal(anchors[0].preview, 0);
-  assert.equal(anchors.at(-1).editor, 1000);
-  assert.equal(anchors.at(-1).preview, 2400);
+  await fs.mkdir(path.join(root, '01 Projects'), { recursive: true });
+  await fs.writeFile(path.join(root, 'a.md'), '# a\n', 'utf8');
+  await fs.writeFile(path.join(root, '01 Projects', 'b.md'), '# b\n', 'utf8');
 
-  // Monotonic mapping in both directions
-  let prevPreview = -1;
-  for (let pos = 0; pos <= 1000; pos += 50) {
-    const mapped = mapScrollPosition(pos, anchors, 'editorToPreview');
-    assert.ok(mapped >= prevPreview, `expected monotonic preview scroll at editor=${pos}`);
-    prevPreview = mapped;
+  const store = await openNotesStore(dataDir);
+  assert.deepEqual(store.readView(), {
+    lastPath: '', mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
+  });
+  await store.bind(root);
+
+  const saved = await store.setView({
+    lastPath: '01 Projects/b.md', mode: 'source', outline: true, outlineTab: 'backlinks',
+    expanded: ['01 Projects'], scroll: { 'live:a.md': 120 }, sidebarWidth: 300,
+  });
+  assert.equal(saved.lastPath, '01 Projects/b.md');
+  assert.equal(saved.mode, 'source');
+  assert.equal(saved.outlineTab, 'backlinks');
+  assert.deepEqual(saved.expanded, ['01 Projects']);
+  assert.deepEqual(saved.scroll, { 'live:a.md': 120 });
+  assert.equal(saved.sidebarWidth, 300);
+  const persisted = JSON.parse(await fs.readFile(path.join(dataDir, 'view.json'), 'utf8'));
+  assert.equal(persisted.version, 1);
+  assert.equal(persisted.lastPath, '01 Projects/b.md');
+
+  // Scroll patches merge into the existing map.
+  const merged = await store.setView({ scroll: { 'source:01 Projects/b.md': 40 } });
+  assert.deepEqual(merged.scroll, { 'live:a.md': 120, 'source:01 Projects/b.md': 40 });
+  // Bulk insert keeps only the 200 most recent entries.
+  const bulk = {};
+  for (let i = 0; i < 250; i += 1) bulk[`live:${i}.md`] = i;
+  const pruned = await store.setView({ scroll: bulk });
+  assert.equal(Object.keys(pruned.scroll).length, 200);
+  assert.equal(pruned.scroll['live:249.md'], 249);
+  assert.equal(pruned.scroll['live:a.md'], undefined);
+  // A no-op patch does not rewrite the file.
+  const before = await fs.stat(path.join(dataDir, 'view.json'));
+  await store.setView({ mode: 'source' });
+  const after = await fs.stat(path.join(dataDir, 'view.json'));
+  assert.equal(before.mtimeMs, after.mtimeMs);
+
+  // Malformed patches are rejected without touching stored state.
+  for (const [patch, pattern] of [
+    [{ mode: 'split' }, /视图模式/],
+    [{ outline: 'yes' }, /大纲开关/],
+    [{ outlineTab: 'tags' }, /大纲标签/],
+    [{ expanded: '01 Projects' }, /展开目录/],
+    [{ scroll: { 'live:a.md': -1 } }, /滚动位置/],
+    [{ scroll: [] }, /滚动位置/],
+    [{ sidebarWidth: 1 }, /目录宽度/],
+    [{ lastPath: 'a\u0000b' }, /路径/],
+    ['nope', /视图状态/],
+  ]) {
+    await assert.rejects(store.setView(patch), pattern);
   }
-  let prevEditor = -1;
-  for (let pos = 0; pos <= 2400; pos += 120) {
-    const mapped = mapScrollPosition(pos, anchors, 'previewToEditor');
-    assert.ok(mapped >= prevEditor, `expected monotonic editor scroll at preview=${pos}`);
-    prevEditor = mapped;
+  assert.equal(store.readView().mode, 'source');
+
+  // Re-opening the store restores the persisted state.
+  const reopened = await openNotesStore(dataDir);
+  assert.equal(reopened.readView().mode, 'source');
+  assert.equal(reopened.readView().outlineTab, 'backlinks');
+  assert.equal(reopened.readView().sidebarWidth, 300);
+
+  // Switching libraries drops path-bound state but keeps layout preferences.
+  await store.bind(root2);
+  const rebound = store.readView();
+  assert.equal(rebound.lastPath, '');
+  assert.equal(rebound.expanded, null);
+  assert.deepEqual(rebound.scroll, {});
+  assert.equal(rebound.mode, 'source');
+  assert.equal(rebound.outlineTab, 'backlinks');
+  assert.equal(rebound.sidebarWidth, 300);
+});
+
+test('splitFrontmatter separates YAML frontmatter and preserves the line-ending style (LF and CRLF)', () => {
+  const frontmatter = '---\ntitle: 架构笔记\ntags: [pi-studio, notes]\n---\n';
+  const body = '\n# 一级标题\n\n普通段落包含 **加粗** 和 [[双向链接|展示名]]。';
+  for (const input of [frontmatter + body, (frontmatter + body).replace(/\n/g, '\r\n')]) {
+    const { frontmatterRaw, body: splitBody, eol } = splitFrontmatter(input);
+    assert.equal(eol, input.includes('\r\n') ? '\r\n' : '\n');
+    assert.equal(frontmatterRaw, frontmatter);
+    assert.equal(splitBody, body);
   }
-  // Round-trip at an exact interior anchor point
-  const mid = anchors[2];
-  assert.ok(Math.abs(mapScrollPosition(mid.editor, anchors, 'editorToPreview') - mid.preview) < 1e-6);
-  assert.ok(Math.abs(mapScrollPosition(mid.preview, anchors, 'previewToEditor') - mid.editor) < 1e-6);
+
+  const plain = splitFrontmatter('# 无 frontmatter\n正文');
+  assert.deepEqual(plain, { frontmatterRaw: '', body: '# 无 frontmatter\n正文', eol: '\n' });
+
+  // Oversized frontmatter is left untouched so a stray `---` can never swallow the document.
+  const oversized = splitFrontmatter(`---\n${'x'.repeat(16_001)}\n---\nbody`);
+  assert.equal(oversized.frontmatterRaw, '');
+  assert.equal(oversized.body, `---\n${'x'.repeat(16_001)}\n---\nbody`);
 });
 
 test('notes store supports revealFile, openFile (file & folder), copyFullPath, and non-colliding duplicate', async (t) => {
