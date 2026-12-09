@@ -387,7 +387,25 @@ kbd {
 .tree-row:hover .tree-icon, .tree-row[data-section] .tree-icon { color: var(--muted); }
 .tree-row[data-current] .tree-icon { color: var(--accent); }
 .tree-row[data-section] .entry-name { color: color-mix(in srgb, var(--text) 90%, var(--muted)); letter-spacing: -0.005em; }
-.entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-name {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  min-width: 0;
+}
+.entry-stem {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entry-ext {
+  flex: none;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: var(--weight-normal, 400);
+}
 .section-prefix {
   margin-inline-end: 5px;
   color: var(--faint);
@@ -449,7 +467,14 @@ kbd {
   transition: background-color 100ms ease;
 }
 .search-hit:hover, .search-hit[data-selected] { background: var(--surface-hover); }
-.search-hit > span { font-size: var(--text-label); font-weight: var(--weight-semibold); color: var(--text); overflow-wrap: anywhere; }
+.search-hit-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
 .search-hit small { color: var(--muted); font-size: var(--text-description); overflow-wrap: anywhere; }
 .search-hit .search-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--faint); line-height: 1.45; }
 .search-hit .search-excerpt mark { background: var(--reading-highlight, var(--accent-tint)); color: var(--text); border-radius: 3px; padding: 0 1px; }
@@ -869,7 +894,13 @@ kbd {
 .switcher-item[aria-selected="true"] { background: var(--accent-tint); color: var(--text); }
 .switcher-item svg { color: var(--faint); }
 .switcher-item[aria-selected="true"] svg { color: var(--accent); }
-.switcher-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-semibold); color: var(--text); }
+.switcher-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
 .switcher-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-caption); }
 .switcher-empty { padding: 14px 12px; color: var(--faint); font-size: var(--text-description); }
 

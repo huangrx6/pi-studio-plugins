@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import libraryIcon from '../../packages/notes-library/assets/icon.png';
 import {
-  askAboutNote, fileManagerName, label, message, notePath, request, retry, useBridge,
+  askAboutNote, fileManagerName, label, message, notePath, noteStem, request, retry, useBridge,
   type Entry, type Library, type Note, type Save, type Search as SearchResult, type Section, type Tree,
 } from './bridge';
 import { DEFAULT_APPEARANCE, notesTheme, type Appearance, type Scheme } from './appearance';
@@ -498,10 +498,10 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     }
     const direct = notePath(activePath, target);
     const files = tree.entries.filter(file => file.kind !== 'folder');
-    const lookup = (path: string) => files.find(file => file.path === path || label(file.path) === path);
+    const lookup = (path: string) => files.find(file => file.path === path || noteStem(file.path) === path);
     const resolved = (direct && lookup(direct)) || (wiki && lookup(target));
     if (resolved) { open(resolved, hash); return; }
-    const sameName = wiki ? files.filter(file => label(file.name).toLocaleLowerCase() === target.toLocaleLowerCase()) : [];
+    const sameName = wiki ? files.filter(file => noteStem(file.name).toLocaleLowerCase() === target.toLocaleLowerCase()) : [];
     if (sameName.length === 1) open(sameName[0], hash);
     else setError(sameName.length ? '有多篇同名笔记，链接可写完整的库内路径。' : '链接指向的文件目前不在知识库里。');
   }, [activePath, busy, mode, scrollHeadingIntoView, tree.entries]);
@@ -581,7 +581,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   function renameEntry(target: Entry, raw: string) {
     setRenaming(null);
     const name = raw.trim();
-    if (!name || name === target.name || name === label(target.name)) return;
+    if (!name || name === target.name || name === noteStem(target.name)) return;
     const extension = target.kind === 'folder' ? '' : extensionOf(target.name);
     const finalName = extension && !name.toLowerCase().endsWith(extension.toLowerCase()) ? name + extension : name;
     if (finalName === target.name) return;

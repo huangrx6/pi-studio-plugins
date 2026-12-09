@@ -6,7 +6,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
 import { dropTargetForExternal } from '@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external';
-import { label, setDraggedEntries, type Entry, type Search, type SearchHit, type Section, type Tree } from './bridge';
+import { label, setDraggedEntries, splitDisplayName, type Entry, type Search, type SearchHit, type Section, type Tree } from './bridge';
 import { primaryModifier } from './viewState';
 import { ResizableSidebar } from './ResizableOutline';
 import { IconButton } from './Toolbar';
@@ -479,13 +479,15 @@ export function NotesTree(props: {
       : FILE_ICONS[entry.kind as keyof typeof FILE_ICONS];
     const [, prefix, sectionName] = entry.section ? /^(\d+[\s._-]+)(.*)$/.exec(entry.name) ?? [] : [];
     if (renaming === entry.path) {
+      const display = label(entry.name);
+      const { stem } = splitDisplayName(entry.name, isFolder);
       return <input
         className="tree-inline-input"
         autoFocus
         aria-label="重命名"
-        defaultValue={label(entry.name)}
+        defaultValue={display}
         spellCheck={false}
-        onFocus={event => event.currentTarget.select()}
+        onFocus={event => event.currentTarget.setSelectionRange(0, stem.length)}
         onClick={event => event.stopPropagation()}
         onKeyDown={event => onInlineKeyDown(event,
           value => props.onRename(entry, value.trim() || entry.name),
@@ -498,10 +500,15 @@ export function NotesTree(props: {
     }
     const count = entry.path === inbox && pending > 0 ? pending
       : isFolder && !entry.parent && entry.path !== inbox ? folderCounts.get(entry.path) ?? 0 : 0;
+    const { stem, ext } = splitDisplayName(entry.name, isFolder);
     return <>
       {isFolder && <span className="tree-caret"><ChevronRight size="var(--icon-xs)" /></span>}
       <Icon size="var(--icon-sm)" className="tree-icon" />
-      <span className="entry-name">{prefix && <span className="section-prefix">{prefix}</span>}{sectionName || label(entry.name)}</span>
+      <span className="entry-name" title={entry.name}>
+        {prefix && <span className="section-prefix">{prefix}</span>}
+        <span className="entry-stem">{sectionName || stem}</span>
+        {!sectionName && ext && <span className="entry-ext">{ext}</span>}
+      </span>
       {count > 0 && <span className={entry.path === inbox ? 'inbox-count' : 'section-count'} data-warm={entry.path === inbox && pending >= 10 || undefined}>{count}</span>}
       <span className="tree-row-actions">
         {isFolder && <IconButton className="tree-action" label="新建"
@@ -595,7 +602,11 @@ export function NotesTree(props: {
                 onClick={event => onRowClick(event, hit)}
                 onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); props.onOpen(hit); } }}
               >
-                <span>{label(hit.name)}</span>{hit.parent && <small>{hit.parent.replaceAll('/', ' / ')}</small>}
+                {(() => {
+                  const { stem, ext } = splitDisplayName(hit.name);
+                  return <span className="search-hit-title"><span className="entry-stem">{stem}</span>{ext && <span className="entry-ext">{ext}</span>}</span>;
+                })()}
+                {hit.parent && <small>{hit.parent.replaceAll('/', ' / ')}</small>}
                 {hit.excerpt && <small className="search-excerpt"><Highlighted text={hit.excerpt} hits={hit.hits ?? []} /></small>}
                 {typeof hit.matchCount === 'number' && hit.matchCount > 1 && <small className="search-count">{hit.matchCount} 处</small>}
               </div>

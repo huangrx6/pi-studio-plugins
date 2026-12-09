@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Search } from 'lucide-react';
-import { label, type Entry } from './bridge';
+import { label, splitDisplayName, type Entry } from './bridge';
 
 /** Subsequence match with a bias for contiguous, early and filename hits. Returns -1 when `query` does not match. */
 export function fuzzyScore(query: string, candidate: string): number {
@@ -85,7 +85,10 @@ export function QuickSwitcher({ entries, onOpen, onClose }: {
               onClick={() => choose(entry)}
             >
               <FileText size="var(--icon-sm)" aria-hidden="true" />
-              <span className="switcher-title">{label(entry.name)}</span>
+              {(() => {
+                const { stem, ext } = splitDisplayName(entry.name);
+                return <span className="switcher-title"><span className="entry-stem">{stem}</span>{ext && <span className="entry-ext">{ext}</span>}</span>;
+              })()}
               <span className="switcher-path">{entry.parent.replaceAll('/', ' / ') || '根目录'}</span>
             </li>
           ))}
