@@ -2019,6 +2019,63 @@ kbd {
 ) {
   mix-blend-mode: multiply;
 }
+/* Dark-paper Word mode ("跟随主题" in dark scheme): match inverted white (#1f1f1f) to page bg so white table cells never turn pitch-black */
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] {
+  --doc-page-bg: #1f1f1f;
+  --doc-page-bg-rendered: #1f1f1f;
+}
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] :is(
+  .docx-page-content,
+  .docx-page > .docx-hf > :not([data-no-color-invert]),
+  .docx-page > .docx-hf-behind-layer,
+  .docx-page > .docx-notes,
+  .docx-page > .docx-drawing-layer
+) {
+  filter: invert(0.88) hue-rotate(180deg);
+}
+/* Compact Word table handles: sit flush on the table border instead of covering headings above the table */
+.notes-office-surface .docx-editor .docx-table-column-controls,
+.notes-office-surface .docx-editor .docx-table-row-controls {
+  padding: 1px;
+  gap: 0;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 16%);
+}
+.notes-office-surface .docx-editor .docx-table-column-controls {
+  transform: translate(-50%, -50%);
+}
+.notes-office-surface .docx-editor .docx-table-column-controls > button,
+.notes-office-surface .docx-editor .docx-table-row-controls > button {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+.notes-office-surface .docx-editor .docx-table-column-controls > button svg,
+.notes-office-surface .docx-editor .docx-table-row-controls > button svg {
+  width: 12px;
+  height: 12px;
+}
+.notes-office-surface .docx-editor .docx-table-column-controls[data-hover="true"]:not(:hover):not(:focus-within),
+.notes-office-surface .docx-editor .docx-table-row-controls[data-hover="true"]:not(:hover):not(:focus-within) {
+  opacity: 0.72;
+}
+.notes-office-surface .docx-editor.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-table-column-controls,
+  .docx-table-row-controls,
+  .docx-table-select-handle
+) {
+  background: #ffffff;
+  border-color: #d4d7de;
+  color: #525866;
+}
+.notes-office-surface .docx-editor.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-table-column-controls > button:hover,
+  .docx-table-row-controls > button:hover,
+  .docx-table-select-handle:hover
+) {
+  background: #f1f3f6;
+  color: #18181b;
+}
 .notes-docx-toolbar-wrap {
   flex: none;
   padding: 5px 10px;
