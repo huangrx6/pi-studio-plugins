@@ -27,7 +27,7 @@
       "summary": "跨项目跟踪任务，把本周进展整理成周报。",
       "description": "按需求、Bug、优化与常规任务分类管理，支持关联单个或多个项目、分列独立滚动与按需加载、进展时间线与归档恢复，并通过工具和技能在临时会话或任意会话中梳理日报与周报。",
       "keywords": ["任务", "看板", "计划", "日报", "周报", "kanban", "tasks"],
-      "publishedAt": "2026-12-02T00:00:00.000Z",
+      "publishedAt": "2026-12-09T08:30:00.000Z",
       "media": {
         "cover": {
           "dark": "previews/task-board-cover-dark.webp",

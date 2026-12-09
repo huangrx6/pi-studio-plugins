@@ -14,10 +14,12 @@ description: Query Pi Studio Task Board records and synthesize daily reports, we
      - `completed`：区间内实际完成的任务（按 `actualEndAt` 归属，包含后续已归档的任务；不会因后续归档或改名而算错日期）。
      - `progressed`：未在区间内完成但有进展记录、状态推进或实际开始的任务，含按日期整理好的 `notes`。
      - `blocked`：当前受阻或区间内受阻的事项。
-     - `planned`：正在进行中或高优先级待办事项，可用于明日/下周计划。
+     - `planned`：正在进行中或高优先级待办事项（默认返回前 12 条，关注 `stats.plannedTotal` 与 `stats.plannedTruncated` 判断是否还有更多），可用于明日/下周计划。
      - `stats`：按类型（`feature` 需求 / `bug` Bug / `improvement` 优化 / `chore` 常规任务）与关联项目（`byProject`）的统计。
-2. `task_board_list(...)`：需要按状态、类型、项目、关键词或归档状态做补充检索时调用。
-3. `task_board_get({ id })`：需要深入核对某条任务的完整详情与逐条活动记录时调用。
+2. `task_board_list(...)`：需要按状态、类型、项目、关键词或归档状态做检索或批量盘点时调用（单页最多 50 条）。默认返回 `hasDetails`、`activityCount` 和截断后的 `latestNote`；需要一次浏览详情或近期进展时，直接传 `includeDetails: true`（每条 400 字上限）和/或 `includeNotes: true`（每条最多 3 条进展、每条 150 字；两者同开时单页上限降为 20），不要循环逐条调用 `task_board_get`。
+3. `task_board_get({ id } | { ids, activityLimit? })`：
+   - 仅当某些任务被截断或需要深入核对多条任务的详情与进展时，使用 `ids` 数组**一次批量读取最多 25 条**（默认每条附带最近 20 条活动记录，传 `activityLimit: 0` 可跳过活动日志只看详情）。
+   - 需要某一条任务的全文（超过 2000 字的详情或超过 100 条的完整历史记录）时，再对该任务单独传 `id`。
 
 ## 整理口径
 

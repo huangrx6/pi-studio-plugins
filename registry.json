@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-09T06:13:41.924Z",
+  "updatedAt": "2026-12-09T08:31:07.816Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -151,11 +151,11 @@
           "toolDetails": [
             {
               "name": "task_board_list",
-              "description": "按状态、类型、关联项目、归档范围和本地日期查询全局任务。"
+              "description": "按状态、类型、关联项目、归档范围和本地日期查询全局任务，支持按需附带截断后的详情与近期进展（最多 50 条/页）。"
             },
             {
               "name": "task_board_get",
-              "description": "按任务 ID 查看详情、关联项目、起止时间与完整进展记录。"
+              "description": "按单个任务 ID 查看完整详情与全部进展记录，或传入 ids 数组一次批量读取最多 25 条任务。"
             },
             {
               "name": "task_board_summary",
@@ -200,10 +200,10 @@
       "icon": "assets/icon.png",
       "versions": [
         {
-          "version": "2.1.8",
+          "version": "2.2.0",
           "packagePath": "packages/task-board",
-          "sha256": "7d4856c83e4277c980fdc7b8b42f7b43def3f018874899bc14c9f1d7b0f3866f",
-          "publishedAt": "2026-12-02T00:00:00.000Z"
+          "sha256": "f616832f2c4f30c84c397933400c1522aacc0e481d4c0fc2e1a9b702ec59d1be",
+          "publishedAt": "2026-12-09T08:30:00.000Z"
         }
       ]
     },

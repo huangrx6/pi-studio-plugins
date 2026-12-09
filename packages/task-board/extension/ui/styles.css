@@ -610,6 +610,7 @@ button:disabled {
 
 .tb-board-scroll,
 .tb-list-scroll,
+.tb-list-rows,
 .tb-archive-list,
 .tb-menu,
 .tb-select-menu,
@@ -618,6 +619,22 @@ button:disabled {
 .tb-editor-meta,
 .tb-dialog textarea {
   scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.tb-board-scroll::-webkit-scrollbar,
+.tb-list-scroll::-webkit-scrollbar,
+.tb-list-rows::-webkit-scrollbar,
+.tb-archive-list::-webkit-scrollbar,
+.tb-menu::-webkit-scrollbar,
+.tb-select-menu::-webkit-scrollbar,
+.tb-date-popover::-webkit-scrollbar,
+.tb-dialog-body::-webkit-scrollbar,
+.tb-editor-meta::-webkit-scrollbar,
+.tb-dialog textarea::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .tb-columns {
@@ -1020,6 +1037,7 @@ button:disabled {
 .tb-list-group {
   display: flex;
   flex-direction: column;
+  flex: none;
   border: 1px solid var(--divider);
   border-radius: var(--radius-panel);
   background: var(--surface-raised, var(--surface));
@@ -1028,11 +1046,16 @@ button:disabled {
 
 .tb-list-group-head {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
   border-bottom: 1px solid var(--divider);
   background: var(--surface-chrome, var(--tint-neutral));
+}
+
+.tb-list-group:has(.tb-list-rows:empty) .tb-list-group-head {
+  border-bottom: 0;
 }
 
 .tb-list-group-add { margin-inline-start: auto; }
@@ -1041,6 +1064,11 @@ button:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(360px, 46dvh);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .tb-list-row {
@@ -1096,6 +1124,7 @@ button:disabled {
 
 .tb-list-group-more {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
@@ -1128,10 +1157,12 @@ button:disabled {
 
 .tb-archive-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 14px;
+  gap: 14px;
+  min-height: 70px;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -1144,32 +1175,59 @@ button:disabled {
 .tb-archive-main {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
-  flex: 1 1 260px;
+  flex: 1 1 0;
 }
 
 .tb-archive-title-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  height: 22px;
+}
+
+.tb-archive-title-row > .tb-priority-tag,
+.tb-archive-title-row > .tb-type-tag,
+.tb-archive-title-row > .tb-project-tag {
+  flex: none;
+}
+
+.tb-archive-title-row > .tb-card-title {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tb-archive-meta {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  height: 18px;
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--text-caption);
 }
 
+.tb-archive-meta > span:not(.tb-archive-note) {
+  flex: none;
+  white-space: nowrap;
+}
+
 .tb-archive-note {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
 }
 
 .tb-archive-ops {

@@ -11,6 +11,7 @@ export const ARCHIVE_MODES = Object.freeze(['active', 'archived', 'all']);
 export const SCHEDULE_FIELDS = Object.freeze(['plannedStartAt', 'plannedEndAt', 'actualStartAt', 'actualEndAt']);
 export const TASK_DATE_FIELDS = Object.freeze(['createdAt', 'updatedAt', 'archivedAt', ...SCHEDULE_FIELDS]);
 export const MAX_PAGE_SIZE = 100;
+export const MAX_BATCH_IDS = 25;
 export const DEFAULT_COLUMN_LIMIT = 20;
 export const MAX_COLUMN_LIMIT = 500;
 
@@ -613,14 +614,144 @@ export function openTaskStore(directory, now = () => new Date()) {
     });
   }
 
-  function getDetail(id) {
+  function getDetail(id, options) {
     const normalizedId = normalizeTaskId(id);
     const task = findTask(normalizedId);
     if (!task) throw new Error('任务不存在');
+    if (options === undefined) {
+      return {
+        task,
+        activities: listActivitiesByTaskStmt.all(normalizedId),
+      };
+    }
+    const activityLimit = integer(options.activityLimit, 0, 500, '活动记录条数上限');
+    if (activityLimit === 0) {
+      return {
+        task,
+        activities: [],
+        hasMoreActivities: Number(task.activityCount || 0) > 0,
+      };
+    }
+    const rows = db.prepare(`
+      SELECT ${ACTIVITY_SELECT}
+      FROM task_activities
+      WHERE task_id = ?
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT ?
+    `).all(normalizedId, activityLimit + 1);
+    const hasMoreActivities = rows.length > activityLimit;
     return {
       task,
-      activities: listActivitiesByTaskStmt.all(normalizedId),
+      activities: hasMoreActivities ? rows.slice(0, activityLimit) : rows,
+      hasMoreActivities,
     };
+  }
+
+  function getDetails(rawIds, { activityLimit = 20 } = {}) {
+    if (!Array.isArray(rawIds) || rawIds.length === 0) throw new Error('ids 不能为空数组');
+    if (rawIds.length > MAX_BATCH_IDS) throw new Error(`单次最多批量查询 ${MAX_BATCH_IDS} 条任务`);
+    const limit = integer(activityLimit, 0, 500, '活动记录条数上限');
+    const seen = new Set();
+    const uniqueIds = [];
+    for (const rawId of rawIds) {
+      const normalized = normalizeTaskId(rawId);
+      if (seen.has(normalized)) continue;
+      seen.add(normalized);
+      uniqueIds.push(normalized);
+    }
+
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const foundRows = db.prepare(`SELECT ${TASK_SELECT} FROM tasks t WHERE t.id IN (${placeholders})`)
+      .all(...uniqueIds)
+      .map(mapTaskRow);
+    const taskById = new Map(foundRows.map((task) => [task.id, task]));
+
+    const foundIds = [];
+    const missingIds = [];
+    for (const id of uniqueIds) {
+      if (taskById.has(id)) foundIds.push(id);
+      else missingIds.push(id);
+    }
+
+    const activitiesByTask = new Map();
+    if (limit > 0 && foundIds.length > 0) {
+      const foundPlaceholders = foundIds.map(() => '?').join(', ');
+      const activityRows = db.prepare(`
+        SELECT id, taskId, kind, fromStatus, toStatus, body, createdAt
+        FROM (
+          SELECT ${ACTIVITY_SELECT},
+                 ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY created_at DESC, rowid DESC) AS rn
+          FROM task_activities
+          WHERE task_id IN (${foundPlaceholders})
+        )
+        WHERE rn <= ?
+        ORDER BY createdAt DESC, rn ASC
+      `).all(...foundIds, limit + 1);
+      for (const row of activityRows) {
+        const list = activitiesByTask.get(row.taskId) || [];
+        list.push(row);
+        activitiesByTask.set(row.taskId, list);
+      }
+    }
+
+    const items = foundIds.map((id) => {
+      const task = taskById.get(id);
+      if (limit === 0) {
+        return {
+          task,
+          activities: [],
+          hasMoreActivities: Number(task.activityCount || 0) > 0,
+        };
+      }
+      const rows = activitiesByTask.get(id) || [];
+      const hasMoreActivities = rows.length > limit;
+      return {
+        task,
+        activities: hasMoreActivities ? rows.slice(0, limit) : rows,
+        hasMoreActivities,
+      };
+    });
+
+    return { items, missingIds };
+  }
+
+  function getNotesByTaskIds(rawIds, maxNotesPerTask = 3) {
+    const map = new Map();
+    if (!Array.isArray(rawIds) || rawIds.length === 0) return map;
+    const limit = integer(maxNotesPerTask, 1, 50, '单任务进展条数上限');
+    const uniqueIds = [...new Set(rawIds.map((id) => normalizeTaskId(id)))];
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const rows = db.prepare(`
+      SELECT id, taskId, body, createdAt
+      FROM (
+        SELECT id, task_id AS taskId, body, created_at AS createdAt,
+               ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY created_at DESC, rowid DESC) AS rn
+        FROM task_activities
+        WHERE task_id IN (${placeholders}) AND kind = 'note'
+      )
+      WHERE rn <= ?
+      ORDER BY createdAt DESC, rn ASC
+    `).all(...uniqueIds, limit + 1);
+
+    const grouped = new Map();
+    for (const row of rows) {
+      const list = grouped.get(row.taskId) || [];
+      list.push(row);
+      grouped.set(row.taskId, list);
+    }
+    for (const id of uniqueIds) {
+      const list = grouped.get(id) || [];
+      const hasMoreNotes = list.length > limit;
+      map.set(id, {
+        notes: (hasMoreNotes ? list.slice(0, limit) : list).map(({ id: noteId, body, createdAt }) => ({
+          id: noteId,
+          body,
+          createdAt,
+        })),
+        hasMoreNotes,
+      });
+    }
+    return map;
   }
 
   function addNote(taskId, body) {
@@ -859,15 +990,18 @@ export function openTaskStore(directory, now = () => new Date()) {
     const completed = sortTasks([...completedIds].map((id) => taskById.get(id)).filter(Boolean)).map(compact);
     const progressed = sortTasks([...progressedIds].map((id) => taskById.get(id)).filter(Boolean)).map(compact);
     const blocked = sortTasks([...blockedIds].map((id) => taskById.get(id)).filter(Boolean)).map(compact);
-    const planned = allTasks
+    const allPlanned = allTasks
       .filter((task) => !task.archivedAt && (task.status === 'in_progress' || task.status === 'todo'))
       .sort((a, b) => (
         (a.status === 'in_progress' ? 0 : 1) - (b.status === 'in_progress' ? 0 : 1)
         || (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2)
         || (a.plannedEndAt || '9999').localeCompare(b.plannedEndAt || '9999')
-      ))
+      ));
+    const plannedTotal = allPlanned.length;
+    const planned = allPlanned
       .slice(0, 12)
       .map(compact);
+    const plannedTruncated = plannedTotal > planned.length;
 
     const completedByType = Object.fromEntries(TASK_TYPES.map((t) => [t, 0]));
     const byProject = {};
@@ -897,6 +1031,8 @@ export function openTaskStore(directory, now = () => new Date()) {
         progressedCount: progressed.length,
         blockedCount: blocked.length,
         plannedCount: planned.length,
+        plannedTotal,
+        plannedTruncated,
         completedByType,
         byProject,
       },
@@ -921,6 +1057,8 @@ export function openTaskStore(directory, now = () => new Date()) {
     query,
     get: (id) => findTask(normalizeTaskId(id)),
     getDetail,
+    getDetails,
+    getNotesByTaskIds,
     createTask,
     createTasks,
     updateTask,

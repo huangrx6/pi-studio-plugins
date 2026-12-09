@@ -2,7 +2,7 @@
   "format": 1,
   "id": "studio.task-board",
   "name": "任务看板",
-  "version": "2.1.8",
+  "version": "2.2.0",
   "author": "Pi Studio",
   "publisher": "Pi Studio",
   "license": "MIT",
@@ -12,8 +12,8 @@
   "runtime": { "durableEntry": "extension.mjs" },
   "contributes": {
     "tools": [
-      { "name": "task_board_list", "description": "按状态、类型、关联项目、归档范围和本地日期查询全局任务。" },
-      { "name": "task_board_get", "description": "按任务 ID 查看详情、关联项目、起止时间与完整进展记录。" },
+      { "name": "task_board_list", "description": "按状态、类型、关联项目、归档范围和本地日期查询全局任务，支持按需附带截断后的详情与近期进展（最多 50 条/页）。" },
+      { "name": "task_board_get", "description": "按单个任务 ID 查看完整详情与全部进展记录，或传入 ids 数组一次批量读取最多 25 条任务。" },
       { "name": "task_board_summary", "description": "按任意时间范围（可选项目与类型）汇总完成成果、跨天推进、阻塞项与下阶段计划，用于生成日报/周报。" },
       { "name": "task_board_create", "description": "创建一条或多条全局任务，可设置类型、状态、优先级、关联项目、排期与初始进展。" },
       { "name": "task_board_update", "description": "更新指定任务的标题、详情、状态、类型、优先级、关联项目、起止时间，或附带记录进展。" },

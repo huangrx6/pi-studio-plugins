@@ -997,13 +997,13 @@ function renderArchiveBody() {
         <div class="tb-archive-title-row">
           <span class="tb-priority-tag" data-priority="${esc(task.priority)}">${priorityIconSvg(task.priority)}<span>${esc(PRIORITY_LABELS[task.priority] || '普通')}</span></span>
           <span class="tb-type-tag" data-type="${esc(task.type)}">${esc(TYPE_LABELS[task.type] || '常规任务')}</span>
-          <button type="button" class="tb-card-title" data-action="edit" data-id="${esc(task.id)}">${esc(task.title)}</button>
-          ${(task.projects || []).map((p) => `<span class="tb-project-tag">${esc(p)}</span>`).join('')}
+          <button type="button" class="tb-card-title" data-action="edit" data-id="${esc(task.id)}" title="${esc(task.title)}">${esc(task.title)}</button>
+          ${(task.projects || []).map((p) => `<span class="tb-project-tag" title="${esc(p)}">${esc(p)}</span>`).join('')}
         </div>
         <div class="tb-archive-meta">
           ${task.actualEndAt ? `<span>完成于 ${esc(shortDateFmt.format(new Date(task.actualEndAt)))}</span>` : ''}
           ${task.archivedAt ? `<span>归档于 ${esc(shortDateFmt.format(new Date(task.archivedAt)))}</span>` : ''}
-          ${task.latestNote ? `<span class="tb-archive-note">最新进展：${esc(task.latestNote)}</span>` : ''}
+          ${task.latestNote ? `<span class="tb-archive-note" title="${esc(task.latestNote)}">最新进展：${esc(task.latestNote)}</span>` : ''}
         </div>
       </div>
       <div class="tb-archive-ops">
