@@ -35,33 +35,27 @@ button, summary { -webkit-tap-highlight-color: transparent; }
 svg { flex: none; }
 
 /* Subtle scrollbars */
-.tree-content, .note-reading, .note-editor textarea, .outline-content,
+.note-reading, .note-editor textarea,
 .theme-menu, .folder-choices, .compare pre {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar, var(--faint)) transparent;
 }
-.tree-content::-webkit-scrollbar,
 .note-reading::-webkit-scrollbar,
 .note-editor textarea::-webkit-scrollbar,
-.outline-content::-webkit-scrollbar,
 .theme-menu::-webkit-scrollbar,
 .compare pre::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-.tree-content::-webkit-scrollbar-thumb,
 .note-reading::-webkit-scrollbar-thumb,
 .note-editor textarea::-webkit-scrollbar-thumb,
-.outline-content::-webkit-scrollbar-thumb,
 .theme-menu::-webkit-scrollbar-thumb,
 .compare pre::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: var(--scrollbar, var(--faint));
 }
-.tree-content::-webkit-scrollbar-thumb:hover,
 .note-reading::-webkit-scrollbar-thumb:hover,
-.note-editor textarea::-webkit-scrollbar-thumb:hover,
-.outline-content::-webkit-scrollbar-thumb:hover {
+.note-editor textarea::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-hover, var(--muted));
 }
 
@@ -301,7 +295,18 @@ kbd {
   white-space: nowrap;
 }
 
-.tree-content, .outline-content { flex: 1; min-height: 0; overflow: auto; padding: 4px var(--pane-inset) 14px; }
+.tree-content, .outline-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px var(--pane-inset) 14px;
+  scrollbar-width: none;
+}
+.tree-content::-webkit-scrollbar,
+.outline-content::-webkit-scrollbar {
+  display: none;
+}
 .pane-row {
   display: flex;
   min-width: 0;

@@ -113,11 +113,9 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-const KNOWN_FILE_EXT_RE = /\.(?:md|markdown|html?|pdf|xlsx|xls|csv|docx|pptx|png|gif|jpe?g|webp|avif|svg)$/i;
-
-/** Clean display label: hides known file extensions because icons already distinguish file types. */
+/** Display label: hide only Markdown extensions; show `.html`, `.pdf`, `.docx`, `.xlsx`, `.pptx`, etc. plainly. */
 export function label(name: string) {
-  return name.replace(KNOWN_FILE_EXT_RE, '');
+  return name.replace(/\.(?:md|markdown)$/i, '');
 }
 
 /** Document stem without `.md` / `.markdown` / `.html` / `.htm`, used for wikilink lookup. */

@@ -507,13 +507,16 @@ export function NotesTree(props: {
       : FILE_ICONS[entry.kind as keyof typeof FILE_ICONS];
     const [, prefix, sectionName] = entry.section ? /^(\d+[\s._-]+)(.*)$/.exec(entry.name) ?? [] : [];
     if (renaming === entry.path) {
+      const display = label(entry.name);
+      const dot = isFolder ? -1 : display.lastIndexOf('.');
+      const stemEnd = dot > 0 ? dot : display.length;
       return <input
         className="tree-inline-input"
         autoFocus
         aria-label="重命名"
-        defaultValue={label(entry.name)}
+        defaultValue={display}
         spellCheck={false}
-        onFocus={event => event.currentTarget.select()}
+        onFocus={event => event.currentTarget.setSelectionRange(0, stemEnd)}
         onClick={event => event.stopPropagation()}
         onKeyDown={event => onInlineKeyDown(event,
           value => props.onRename(entry, value.trim() || entry.name),
