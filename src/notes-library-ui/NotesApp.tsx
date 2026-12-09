@@ -1240,7 +1240,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
             {mode === 'live' && opened.note.format === 'html' && <div className="note-reading" ref={readingRef}>
               <HtmlReader key={activePath} text={opened.text} from={activePath} library={library.id} scheme={scheme} themeKey={themeKey} interactive={htmlInteractive} />
             </div>}
-          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} scheme={scheme} open={() => openFile()} reveal={() => revealFile()} onNotice={setToast} />
+          </> : entry && !editable ? <AttachmentReader entry={entry} library={library.id} scheme={scheme} paper={view.docPaper} onPaperChange={docPaper => patchView({ docPaper }, true)} open={() => openFile()} reveal={() => revealFile()} onNotice={setToast} />
             : entry ? <div className="note-rendering" role="status">{error ? '无法打开此笔记' : '正在读取笔记…'}</div>
               : <div className="library-start">
                 <p className="library-start-hint">

@@ -8,17 +8,18 @@ import { splitFrontmatter } from '../src/notes-library-ui/frontmatter.ts';
 import { mergeScroll, normalizeView, scrollKey } from '../src/notes-library-ui/viewState.ts';
 
 test('normalizeView coerces malformed snapshots to defaults and mergeScroll keeps the 200 most-recent entries', () => {
-  const defaults = { lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null };
+  const defaults = { lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', docPaper: 'white', expanded: null, scroll: {}, sidebarWidth: null };
   assert.deepEqual(normalizeView(undefined), defaults);
   assert.deepEqual(normalizeView('garbage'), defaults);
   assert.deepEqual(
     normalizeView({
       lastPath: 'a.md', tabs: ['a.md', 'b.md', 'a.md', 42], pinnedTabs: ['a.md', 'ghost.md'],
-      mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x', 'x', 3],
+      mode: 'source', outline: true, outlineTab: 'backlinks', docPaper: 'warm', expanded: ['x', 'x', 3],
       scroll: { 'live:a.md': 50, bad: 'x', neg: -1 }, sidebarWidth: 300.4,
     }),
-    { lastPath: 'a.md', tabs: ['a.md', 'b.md'], pinnedTabs: ['a.md'], mode: 'source', outline: true, outlineTab: 'backlinks', expanded: ['x'], scroll: { 'live:a.md': 50 }, sidebarWidth: 300 },
+    { lastPath: 'a.md', tabs: ['a.md', 'b.md'], pinnedTabs: ['a.md'], mode: 'source', outline: true, outlineTab: 'backlinks', docPaper: 'warm', expanded: ['x'], scroll: { 'live:a.md': 50 }, sidebarWidth: 300 },
   );
+  assert.equal(normalizeView({ docPaper: 'neon' }).docPaper, 'white');
   assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).mode, 'live');
   assert.equal(normalizeView({ mode: 'split', outlineTab: 'nope', sidebarWidth: Infinity }).outlineTab, 'outline');
   assert.equal(normalizeView({ sidebarWidth: Infinity }).sidebarWidth, null);
@@ -49,13 +50,13 @@ test('view state persists to view.json, validates patches, prunes scroll entries
 
   const store = await openNotesStore(dataDir);
   assert.deepEqual(store.readView(), {
-    lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', expanded: null, scroll: {}, sidebarWidth: null,
+    lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', docPaper: 'white', expanded: null, scroll: {}, sidebarWidth: null,
   });
   await store.bind(root);
 
   const saved = await store.setView({
     lastPath: '01 Projects/b.md', tabs: ['a.md', '01 Projects/b.md'], pinnedTabs: ['a.md'],
-    mode: 'source', outline: true, outlineTab: 'backlinks',
+    mode: 'source', outline: true, outlineTab: 'backlinks', docPaper: 'warm',
     expanded: ['01 Projects'], scroll: { 'live:a.md': 120 }, sidebarWidth: 300,
   });
   assert.equal(saved.lastPath, '01 Projects/b.md');
@@ -63,6 +64,7 @@ test('view state persists to view.json, validates patches, prunes scroll entries
   assert.deepEqual(saved.pinnedTabs, ['a.md']);
   assert.equal(saved.mode, 'source');
   assert.equal(saved.outlineTab, 'backlinks');
+  assert.equal(saved.docPaper, 'warm');
   assert.deepEqual(saved.expanded, ['01 Projects']);
   assert.deepEqual(saved.scroll, { 'live:a.md': 120 });
   assert.equal(saved.sidebarWidth, 300);
@@ -91,6 +93,7 @@ test('view state persists to view.json, validates patches, prunes scroll entries
     [{ mode: 'split' }, /视图模式/],
     [{ outline: 'yes' }, /大纲开关/],
     [{ outlineTab: 'tags' }, /大纲标签/],
+    [{ docPaper: 'purple' }, /纸张颜色/],
     [{ expanded: '01 Projects' }, /展开目录/],
     [{ scroll: { 'live:a.md': -1 } }, /滚动位置/],
     [{ scroll: [] }, /滚动位置/],
@@ -118,6 +121,7 @@ test('view state persists to view.json, validates patches, prunes scroll entries
   assert.deepEqual(rebound.scroll, {});
   assert.equal(rebound.mode, 'source');
   assert.equal(rebound.outlineTab, 'backlinks');
+  assert.equal(rebound.docPaper, 'warm');
   assert.equal(rebound.sidebarWidth, 300);
 });
 

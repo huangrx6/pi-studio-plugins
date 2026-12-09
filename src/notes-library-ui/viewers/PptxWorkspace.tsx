@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PptxEditor, useSlideshow } from '@pptx-editor.dev/react';
+import { PptxEditor, useSlideshow, useZoom } from '@pptx-editor.dev/react';
 import '@pptx-editor.dev/react/styles.css';
 import { AlertTriangle } from 'lucide-react';
 import { message } from '../bridge';
@@ -14,11 +14,15 @@ type SlideshowApi = {
 
 function SlideshowBridge({ onBind }: { onBind: (api: SlideshowApi) => void }) {
   const show = useSlideshow();
+  const zoom = useZoom();
   const bindRef = useRef(onBind);
   bindRef.current = onBind;
   useEffect(() => {
     bindRef.current({ start: show.start, stop: show.stop });
   }, [show.start, show.stop]);
+  useEffect(() => {
+    zoom.fit();
+  }, [zoom.fit]);
   return null;
 }
 

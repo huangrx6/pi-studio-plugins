@@ -1,4 +1,5 @@
 import { request, type AttachmentData, type SaveAttachmentResult } from '../bridge';
+import type { PaperTone } from '../viewState';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
@@ -65,6 +66,8 @@ export type EditorWorkspaceProps = {
   attachment: AttachmentData;
   library: string;
   scheme: 'light' | 'dark';
+  paper?: PaperTone;
+  presentRequest?: { from: 'start' | 'current'; seq: number } | null;
   onSaved: (nextRevision: string, nextSize: number, nextBytes?: Uint8Array, nextText?: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onNotice?: (message: string) => void;

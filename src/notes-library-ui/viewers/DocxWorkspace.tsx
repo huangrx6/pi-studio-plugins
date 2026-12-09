@@ -11,6 +11,7 @@ export default function DocxWorkspace({
   attachment,
   library,
   scheme,
+  paper = 'white',
   onSaved,
   onDirtyChange,
   onNotice,
@@ -84,7 +85,7 @@ export default function DocxWorkspace({
             }
           }}
         >
-          <div className={`docx-editor notes-docx-composed${scheme === 'dark' ? ' dark' : ''}`}>
+          <div className={`docx-editor notes-docx-composed${scheme === 'dark' ? ' dark' : ''}`} data-paper={paper}>
             <div className="notes-docx-toolbar-wrap">
               <DocxEditor.Toolbar />
             </div>

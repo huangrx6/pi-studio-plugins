@@ -165,6 +165,11 @@ svg { flex: none; }
 }
 
 .knowledge-app[data-theme-custom] {
+  --surface-canvas: var(--bg);
+  --surface-raised: var(--surface);
+  --surface-chrome: var(--surface);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --scrim: light-dark(rgb(15 23 42 / 32%), rgb(0 0 0 / 56%));
   --nav-selected-bg: var(--accent-tint);
   --scrollbar: color-mix(in srgb, var(--text) 15%, transparent);
   --scrollbar-hover: color-mix(in srgb, var(--text) 26%, transparent);
@@ -183,6 +188,7 @@ svg { flex: none; }
   --warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
   --success: light-dark(#267448, #69bd8e);
   --error: light-dark(#bd3a3a, #ec7f7f);
+  --danger: var(--error);
   --error-soft: color-mix(in srgb, var(--error) 12%, transparent);
   --shadow-float: 0 12px 32px light-dark(rgb(20 24 31 / 11%), rgb(0 0 0 / 46%)), 0 1px 2px light-dark(rgb(20 24 31 / 5%), rgb(0 0 0 / 26%));
 }
@@ -1387,6 +1393,47 @@ kbd {
   border-radius: 999px;
   background: currentColor;
 }
+.doc-viewer-paper {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-canvas, var(--bg));
+  color: var(--muted);
+  font-size: var(--text-caption);
+  flex: none;
+}
+.doc-viewer-paper-label {
+  user-select: none;
+  margin-inline-end: 1px;
+}
+.doc-viewer-paper-dot {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+  flex: none;
+  transition: transform 110ms ease, box-shadow 110ms ease, border-color 110ms ease;
+}
+.doc-viewer-paper-dot:hover {
+  transform: scale(1.12);
+  border-color: var(--text);
+}
+.doc-viewer-paper-dot.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface-canvas, var(--bg)), 0 0 0 3.5px var(--accent);
+}
+.doc-viewer-paper-dot[data-paper="white"] { background: #ffffff; }
+.doc-viewer-paper-dot[data-paper="warm"] { background: #f8f0d8; }
+.doc-viewer-paper-dot[data-paper="green"] { background: #dff0df; }
+.doc-viewer-paper-dot[data-paper="theme"] {
+  background: linear-gradient(135deg, #ffffff 50%, #23262d 50%);
+}
 .doc-viewer-actions {
   display: inline-flex;
   align-items: center;
@@ -1666,17 +1713,121 @@ kbd {
   padding: 20px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 18px;
   background: color-mix(in srgb, var(--text) 4%, var(--reading-bg, var(--bg)));
 }
 .notes-pdf-page {
   position: relative;
+  margin-inline: auto;
   border-radius: 6px;
   overflow: hidden;
   background: #ffffff;
   box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
   flex: none;
+}
+.notes-pdf-page::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+.doc-viewer-body.is-pdf[data-paper="warm"] .notes-pdf-page::after {
+  background: #faf3de;
+  opacity: 1;
+}
+.doc-viewer-body.is-pdf[data-paper="green"] .notes-pdf-page::after {
+  background: #e9f4e9;
+  opacity: 1;
+}
+.doc-viewer-body.is-pdf[data-paper="theme"][data-scheme="dark"] .notes-pdf-canvas {
+  filter: invert(0.88) hue-rotate(180deg) contrast(0.95);
+}
+.doc-viewer-body.is-pdf[data-paper="theme"][data-scheme="dark"] .notes-pdf-page {
+  background: #1f2126;
+}
+/* PDF Fullscreen Presentation Overlay */
+.notes-pdf-present {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #08090c;
+  user-select: none;
+  outline: none;
+}
+.notes-pdf-present-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 20px;
+  cursor: pointer;
+}
+.notes-pdf-present-frame {
+  position: relative;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 20px 64px rgb(0 0 0 / 62%);
+}
+.notes-pdf-present-frame canvas {
+  display: block;
+}
+.notes-pdf-present-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 122;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: rgb(18 20 26 / 82%);
+  backdrop-filter: blur(12px);
+  color: #f3f4f6;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 48%);
+  opacity: 0.72;
+  transition: opacity 150ms ease;
+}
+.notes-pdf-present-hud:hover { opacity: 1; }
+.notes-pdf-present-hud button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  color: #f3f4f6;
+  font-size: 12.5px;
+}
+.notes-pdf-present-hud button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 14%);
+}
+.notes-pdf-present-hud button:disabled { opacity: 0.35; cursor: default; }
+.notes-pdf-present-counter {
+  padding: 0 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: #d1d5db;
+  font-variant-numeric: tabular-nums;
+}
+.notes-pdf-present-sep {
+  width: 1px;
+  height: 16px;
+  background: rgb(255 255 255 / 16%);
 }
 .notes-pdf-page.is-annotating { cursor: crosshair; user-select: none; }
 .notes-pdf-canvas { display: block; }
@@ -1759,22 +1910,14 @@ kbd {
   --univer-bg-color: var(--bg);
 }
 
-/* Unified Theme Bridge for DOCX & PPTX OOXML Editors (uses non-cyclic --kn-* tokens) */
-.notes-office-surface {
-  --background: var(--kn-bg);
-  --foreground: var(--kn-text);
-  --card: var(--kn-surface);
-  --card-foreground: var(--kn-text);
-  --popover: var(--kn-floating);
-  --popover-foreground: var(--kn-text);
-  --primary: var(--kn-accent);
-  --primary-foreground: #ffffff;
-  --secondary: var(--kn-surface);
-  --secondary-foreground: var(--kn-text);
-  --muted-foreground: var(--kn-muted);
-  --accent-foreground: var(--kn-text);
-  --input: var(--kn-border);
-  --ring: var(--kn-accent);
+/* Unified Theme Bridge for DOCX & PPTX OOXML Editors (uses non-cyclic --kn-* tokens).
+ * Target the editor roots directly (higher specificity than lazy-loaded .docx-editor/.dark)
+ * and NEVER override Tailwind HSL triplet vars (--background/--foreground/--primary/etc.) with hex colors. */
+.notes-office-surface,
+.notes-office-surface .docx-editor,
+.notes-office-surface .docx-editor.dark,
+.notes-office-surface .pptx-editor,
+.notes-office-surface .pptx-editor.dark {
   --doc-bg: var(--kn-bg);
   --doc-surface: var(--kn-surface);
   --doc-card: var(--kn-surface);
@@ -1787,7 +1930,11 @@ kbd {
   --doc-text-muted: var(--kn-muted);
   --doc-text-subtle: var(--kn-faint);
   --doc-border: var(--kn-divider);
+  --doc-border-light: var(--kn-divider);
+  --doc-border-input: var(--kn-border);
   --doc-primary: var(--kn-accent);
+  --doc-primary-light: color-mix(in srgb, var(--kn-accent) 16%, transparent);
+  --doc-on-primary: #ffffff;
   --doc-accent: var(--kn-accent);
   --doc-accent-bg: color-mix(in srgb, var(--kn-accent) 14%, transparent);
   --doc-toggle-active-bg: color-mix(in srgb, var(--kn-accent) 16%, transparent);
@@ -1813,6 +1960,64 @@ kbd {
   height: 100%;
   min-height: 0;
   background: var(--doc-bg);
+}
+/* Document Paper Color modes for Word (higher specificity than lazy-loaded .docx-editor.dark) */
+.notes-office-surface .docx-editor.notes-docx-composed[data-paper="white"],
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="white"] {
+  --doc-page-bg: #ffffff;
+  --doc-page-bg-rendered: #ffffff;
+  --doc-page-text: #111827;
+  --doc-caret: #18181b;
+}
+.notes-office-surface .docx-editor.notes-docx-composed[data-paper="warm"],
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="warm"] {
+  --doc-page-bg: #faf5e6;
+  --doc-page-bg-rendered: #faf5e6;
+  --doc-page-text: #1c1917;
+  --doc-caret: #1c1917;
+}
+.notes-office-surface .docx-editor.notes-docx-composed[data-paper="green"],
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="green"] {
+  --doc-page-bg: #ecf5ec;
+  --doc-page-bg-rendered: #ecf5ec;
+  --doc-page-text: #142218;
+  --doc-caret: #142218;
+}
+.notes-office-surface .docx-editor.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(.docx-paginated-surface, .docx-preview-surface) .docx-page {
+  background: var(--doc-page-bg-rendered) !important;
+  color: var(--doc-page-text);
+  box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
+}
+.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-page-content,
+  .docx-page > .docx-hf > :not([data-no-color-invert]),
+  .docx-page > .docx-hf-behind-layer,
+  .docx-page > .docx-notes,
+  .docx-page > .docx-drawing-layer
+),
+.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-page-content,
+  .docx-page > .docx-hf > :not([data-no-color-invert]),
+  .docx-page > .docx-hf-behind-layer,
+  .docx-page > .docx-notes,
+  .docx-page > .docx-drawing-layer
+) :is(img, svg, canvas, video, [data-no-color-invert], [data-highlight]) {
+  filter: none !important;
+}
+.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-page-content,
+  .docx-page > .docx-hf > :not([data-no-color-invert]),
+  .docx-page > .docx-hf-behind-layer,
+  .docx-page > .docx-notes,
+  .docx-page > .docx-drawing-layer
+) ::selection {
+  background-color: rgba(59, 130, 246, 0.26);
+}
+.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+  .docx-comment-overlay,
+  .docx-text-highlight-overlay
+) {
+  mix-blend-mode: multiply;
 }
 .notes-docx-toolbar-wrap {
   flex: none;

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, ChevronDown, ChevronUp, Highlighter, ListTree, MousePointer2, PanelLeft,
-  Pencil, RotateCw, Search, Type, Undo2, X, ZoomIn, ZoomOut,
+  AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Highlighter, ListTree,
+  Maximize2, Minimize2, MousePointer2, PanelLeft, Pencil, RotateCw, Search, Type, Undo2, X,
+  ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { message } from '../bridge';
 import { dataUrlToUint8Array, saveAttachmentBytes, type EditorWorkspaceProps } from './doc-utils';
@@ -326,9 +327,188 @@ function PdfPageTile({
   );
 }
 
+function PdfSlideshowOverlay({
+  doc,
+  numPages,
+  initialPage,
+  rotations,
+  annotations,
+  onExit,
+}: {
+  doc: PdfDocHandle;
+  numPages: number;
+  initialPage: number;
+  rotations: Record<number, number>;
+  annotations: PdfAnnotation[];
+  onExit: (lastPage: number) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [pageNum, setPageNum] = useState(() => Math.max(1, Math.min(numPages, initialPage)));
+  const [frameSize, setFrameSize] = useState<{ w: number; h: number }>({ w: 960, h: 540 });
+  const [viewportTick, setViewportTick] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+
+  useEffect(() => {
+    rootRef.current?.focus();
+    const onResize = () => setViewportTick(t => t + 1);
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onExit(pageNum);
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'PageDown' || event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        setPageNum(p => Math.min(numPages, p + 1));
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Backspace') {
+        event.preventDefault();
+        event.stopPropagation();
+        setPageNum(p => Math.max(1, p - 1));
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        setPageNum(1);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        setPageNum(numPages);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [numPages, onExit, pageNum]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let renderTask: { cancel?: () => void } | null = null;
+    async function paint() {
+      const page = await doc.getPage(pageNum);
+      if (cancelled) return;
+      const rot = ((page.rotate || 0) + (rotations[pageNum] || 0)) % 360;
+      const baseVp = page.getViewport({ scale: 1, rotation: rot });
+      const availW = Math.max(320, window.innerWidth - 44);
+      const availH = Math.max(240, window.innerHeight - 64);
+      const fitScale = Math.min(availW / baseVp.width, availH / baseVp.height);
+      const vp = page.getViewport({ scale: fitScale, rotation: rot });
+      const w = Math.floor(vp.width);
+      const h = Math.floor(vp.height);
+      setFrameSize({ w, h });
+
+      const canvas = canvasRef.current;
+      if (!canvas || cancelled) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderTask = page.render({ canvasContext: ctx, viewport: vp, canvas });
+        await (renderTask as any).promise;
+      }
+    }
+    void paint().catch(() => {});
+    return () => {
+      cancelled = true;
+      try { renderTask?.cancel?.(); } catch { /* ignore */ }
+    };
+  }, [doc, pageNum, rotations, viewportTick]);
+
+  const pageAnns = annotations.filter(a => a.page === pageNum);
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void rootRef.current?.requestFullscreen?.().catch(() => {});
+    }
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="notes-pdf-present"
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-label="PDF 全屏演示"
+    >
+      <div
+        className="notes-pdf-present-stage"
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (event.clientX - rect.left < rect.width * 0.28) {
+            setPageNum(p => Math.max(1, p - 1));
+          } else {
+            setPageNum(p => Math.min(numPages, p + 1));
+          }
+        }}
+      >
+        <div className="notes-pdf-present-frame" style={{ width: frameSize.w, height: frameSize.h }}>
+          <canvas ref={canvasRef} />
+          {pageAnns.length > 0 && (
+            <svg className="notes-pdf-annot-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+              {pageAnns.map(ann => {
+                if (ann.kind === 'highlight') {
+                  return (
+                    <rect key={ann.id} x={ann.x * 1000} y={ann.y * 1000} width={ann.w * 1000} height={ann.h * 1000}
+                      fill={ann.color} fillOpacity={0.36} rx={4} />
+                  );
+                }
+                if (ann.kind === 'ink') {
+                  const d = ann.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${(p.x * 1000).toFixed(1)},${(p.y * 1000).toFixed(1)}`).join(' ');
+                  return <path key={ann.id} d={d} stroke={ann.color} strokeWidth={ann.width * 1.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />;
+                }
+                return null;
+              })}
+            </svg>
+          )}
+          {pageAnns.filter(a => a.kind === 'text').map(ann => (
+            <div key={ann.id} className="notes-pdf-text-note"
+              style={{ left: `${ann.x * 100}%`, top: `${ann.y * 100}%`, borderColor: ann.color }}>
+              {ann.text}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="notes-pdf-present-hud" onClick={e => e.stopPropagation()}>
+        <button type="button" disabled={pageNum <= 1} title="上一页 (←)" onClick={() => setPageNum(p => Math.max(1, p - 1))}>
+          <ChevronLeft size={15} />
+        </button>
+        <span className="notes-pdf-present-counter">{pageNum} / {numPages}</span>
+        <button type="button" disabled={pageNum >= numPages} title="下一页 (→ / 空格)" onClick={() => setPageNum(p => Math.min(numPages, p + 1))}>
+          <ChevronRight size={15} />
+        </button>
+        <span className="notes-pdf-present-sep" />
+        <button type="button" title={isFullscreen ? '退出全屏' : '进入全屏'} onClick={toggleFullscreen}>
+          {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>
+        <button type="button" title="退出演示 (Esc)" onClick={() => onExit(pageNum)}>
+          <X size={14} /><span>退出</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function PdfWorkspace({
   attachment,
   library,
+  scheme,
+  paper = 'white',
+  presentRequest,
   onSaved,
   onDirtyChange,
   onNotice,
@@ -339,7 +519,9 @@ export default function PdfWorkspace({
   const [pdfjs, setPdfjs] = useState<any>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [scale, setScale] = useState(1.15);
+  const [scale, setScale] = useState(1);
+  const [autoFit, setAutoFit] = useState(true);
+  const [presentingPage, setPresentingPage] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<'pages' | 'outline'>('pages');
   const [outline, setOutline] = useState<OutlineItem[]>([]);
@@ -365,8 +547,15 @@ export default function PdfWorkspace({
     setPdfBytes(dataUrlToUint8Array(attachment.dataUrl || ''));
     setAnnotations([]);
     setRotations({});
+    setAutoFit(true);
+    setPresentingPage(null);
     revisionRef.current = attachment.revision || '';
   }, [attachment.path, attachment.dataUrl, attachment.revision]);
+
+  useEffect(() => {
+    if (!presentRequest?.seq || !doc || numPages < 1) return;
+    setPresentingPage(presentRequest.from === 'current' ? currentPage : 1);
+  }, [presentRequest, doc, numPages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -394,9 +583,22 @@ export default function PdfWorkspace({
       task = loadingTask;
       const loaded = await loadingTask.promise;
       if (cancelled) { await loadingTask.destroy(); return; }
+      // Compute initial fit-width scale from page 1 before first render so wide/landscape PDFs never clip
+      try {
+        const firstPage = await loaded.getPage(1);
+        if (!cancelled) {
+          const vp = firstPage.getViewport({ scale: 1, rotation: (firstPage.rotate || 0) % 360 });
+          const containerW = scrollRef.current?.clientWidth || Math.max(420, window.innerWidth - 460);
+          const avail = Math.max(300, containerW - 44);
+          const initialScale = Math.max(0.35, Math.min(2.4, Number((avail / vp.width).toFixed(2))));
+          setScale(initialScale);
+        }
+      } catch { /* fallback to default scale */ }
+      if (cancelled) return;
       setPdfjs(mod);
       setDoc(loaded);
       setNumPages(loaded.numPages);
+      setCurrentPage(1);
       setLoading(false);
 
       // Extract outline if present
@@ -466,11 +668,30 @@ export default function PdfWorkspace({
 
   const fitWidth = useCallback(async () => {
     if (!doc || !scrollRef.current) return;
-    const page = await doc.getPage(currentPage);
-    const vp = page.getViewport({ scale: 1, rotation: ((page.rotate || 0) + (rotations[currentPage] || 0)) % 360 });
-    const avail = Math.max(320, scrollRef.current.clientWidth - 48);
-    setScale(Math.max(0.5, Math.min(2.6, Number((avail / vp.width).toFixed(2)))));
+    const pageNum = Math.max(1, Math.min(doc.numPages, currentPage));
+    const page = await doc.getPage(pageNum);
+    const vp = page.getViewport({ scale: 1, rotation: ((page.rotate || 0) + (rotations[pageNum] || 0)) % 360 });
+    const avail = Math.max(300, scrollRef.current.clientWidth - 44);
+    const next = Math.max(0.35, Math.min(2.4, Number((avail / vp.width).toFixed(2))));
+    setScale(prev => (Math.abs(prev - next) >= 0.01 ? next : prev));
   }, [doc, currentPage, rotations]);
+
+  // Keep PDF fitted to width when resizing container or toggling the sidebar while autoFit is active
+  useEffect(() => {
+    if (!autoFit || !doc || !scrollRef.current) return;
+    let raf = 0;
+    const scheduleFit = () => {
+      window.cancelAnimationFrame(raf);
+      raf = window.requestAnimationFrame(() => { void fitWidth(); });
+    };
+    scheduleFit();
+    const obs = new ResizeObserver(scheduleFit);
+    obs.observe(scrollRef.current);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      obs.disconnect();
+    };
+  }, [autoFit, doc, sidebarOpen, fitWidth]);
 
   // Persist edits (highlights, text notes, ink strokes, page rotations) into real PDF bytes via pdf-lib
   const performSave = useCallback(async () => {
@@ -586,7 +807,7 @@ export default function PdfWorkspace({
   const pageNumbers = useMemo(() => Array.from({ length: numPages }, (_, i) => i + 1), [numPages]);
 
   return (
-    <div className="doc-viewer-body is-pdf">
+    <div className="doc-viewer-body is-pdf" data-paper={paper} data-scheme={scheme}>
       <div className="doc-subbar">
         <div className="doc-subbar-group">
           <button type="button" className={sidebarOpen ? 'is-active' : ''} title="页面与目录侧栏" onClick={() => setSidebarOpen(v => !v)}>
@@ -628,10 +849,10 @@ export default function PdfWorkspace({
             <Search size={14} />
           </button>
           <div className="doc-zoom">
-            <button type="button" onClick={() => setScale(s => Math.max(0.5, +(s - 0.15).toFixed(2)))} aria-label="缩小"><ZoomOut size={14} /></button>
+            <button type="button" onClick={() => { setAutoFit(false); setScale(s => Math.max(0.35, +(s - 0.15).toFixed(2))); }} aria-label="缩小"><ZoomOut size={14} /></button>
             <span>{Math.round(scale * 100)}%</span>
-            <button type="button" onClick={() => setScale(s => Math.min(2.6, +(s + 0.15).toFixed(2)))} aria-label="放大"><ZoomIn size={14} /></button>
-            <button type="button" onClick={() => void fitWidth()}>适宽</button>
+            <button type="button" onClick={() => { setAutoFit(false); setScale(s => Math.min(2.6, +(s + 0.15).toFixed(2))); }} aria-label="放大"><ZoomIn size={14} /></button>
+            <button type="button" className={autoFit ? 'is-active' : ''} onClick={() => { setAutoFit(true); void fitWidth(); }}>适宽</button>
           </div>
         </div>
       </div>
@@ -729,6 +950,19 @@ export default function PdfWorkspace({
           ))}
         </div>
       </div>
+      {presentingPage !== null && doc && numPages > 0 && (
+        <PdfSlideshowOverlay
+          doc={doc}
+          numPages={numPages}
+          initialPage={presentingPage}
+          rotations={rotations}
+          annotations={annotations}
+          onExit={(lastPage) => {
+            setPresentingPage(null);
+            scrollToPage(lastPage);
+          }}
+        />
+      )}
     </div>
   );
 }

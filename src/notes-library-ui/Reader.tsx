@@ -3,6 +3,7 @@ import { parse as parseYaml } from 'yaml';
 import { htmlPreview } from './html-preview';
 import { previewColor, type Scheme } from './appearance';
 import { message, type Entry } from './bridge';
+import type { PaperTone } from './viewState';
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'));
 
@@ -128,6 +129,8 @@ export function AttachmentReader({
   entry,
   library,
   scheme,
+  paper = 'white',
+  onPaperChange,
   open,
   reveal,
   onNotice,
@@ -135,13 +138,15 @@ export function AttachmentReader({
   entry: Entry;
   library: string;
   scheme: Scheme;
+  paper?: PaperTone;
+  onPaperChange?: (paper: PaperTone) => void;
   open: () => void;
   reveal?: () => void;
   onNotice?: (message: string) => void;
 }) {
   return (
     <Suspense fallback={<div className="note-rendering">正在加载文档编辑器…</div>}>
-      <DocumentViewer entry={entry} library={library} scheme={scheme} open={open} reveal={reveal} onNotice={onNotice} />
+      <DocumentViewer entry={entry} library={library} scheme={scheme} paper={paper} onPaperChange={onPaperChange} open={open} reveal={reveal} onNotice={onNotice} />
     </Suspense>
   );
 }

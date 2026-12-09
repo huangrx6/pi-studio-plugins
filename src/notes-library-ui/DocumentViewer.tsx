@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import type { Scheme } from './appearance';
 import { message, request, type AttachmentData, type Entry } from './bridge';
-import { primaryModifier } from './viewState';
+import { primaryModifier, type PaperTone } from './viewState';
 import { formatBytes } from './viewers/doc-utils';
 
 const PdfWorkspace = lazy(() => import('./viewers/PdfWorkspace'));
@@ -22,10 +22,19 @@ const KIND_META: Record<AttachmentData['kind'], { label: string; icon: typeof Fi
   image: { label: '图片', icon: ImageIcon },
 };
 
+const PAPER_OPTIONS: Array<{ id: PaperTone; label: string }> = [
+  { id: 'white', label: '纯白纸张' },
+  { id: 'warm', label: '护眼暖纸' },
+  { id: 'green', label: '护眼青绿' },
+  { id: 'theme', label: '跟随主题' },
+];
+
 export default function DocumentViewer({
   entry,
   library,
   scheme,
+  paper = 'white',
+  onPaperChange,
   open,
   reveal,
   onNotice,
@@ -33,6 +42,8 @@ export default function DocumentViewer({
   entry: Entry;
   library: string;
   scheme: Scheme;
+  paper?: PaperTone;
+  onPaperChange?: (paper: PaperTone) => void;
   open: () => void;
   reveal?: () => void;
   onNotice?: (msg: string) => void;
@@ -65,7 +76,7 @@ export default function DocumentViewer({
     window.setTimeout(() => setSaving(false), 600);
   }, [dirty, saving]);
 
-  // Capture Cmd/Ctrl+S for editable binary/document workspaces
+  // Capture Cmd/Ctrl+S for editable binary/document workspaces, and F5/Shift+F5 for PPTX/PDF presentation
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
@@ -73,11 +84,17 @@ export default function DocumentViewer({
         event.preventDefault();
         event.stopPropagation();
         triggerSave();
+        return;
+      }
+      if (event.key === 'F5' && attachment && !attachment.tooLarge && (attachment.kind === 'pptx' || attachment.kind === 'pdf')) {
+        event.preventDefault();
+        event.stopPropagation();
+        setPresentRequest(cur => ({ from: event.shiftKey ? 'current' : 'start', seq: (cur?.seq ?? 0) + 1 }));
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [dirty, triggerSave]);
+  }, [attachment, dirty, triggerSave]);
 
   const handleSaved = useCallback((nextRevision: string, nextSize: number) => {
     setSaving(false);
@@ -98,7 +115,24 @@ export default function DocumentViewer({
         {dirty && <span className="doc-viewer-dirty" role="status">未保存</span>}
         <span className="doc-viewer-spacer" />
         <div className="doc-viewer-actions">
-          {attachment?.kind === 'pptx' && !attachment.tooLarge && (
+          {onPaperChange && (attachment?.kind === 'docx' || attachment?.kind === 'pdf') && !attachment.tooLarge && (
+            <div className="doc-viewer-paper" role="group" aria-label="纸张颜色">
+              <span className="doc-viewer-paper-label">纸张</span>
+              {PAPER_OPTIONS.map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`doc-viewer-paper-dot${paper === opt.id ? ' is-active' : ''}`}
+                  data-paper={opt.id}
+                  title={opt.label}
+                  aria-label={opt.label}
+                  aria-pressed={paper === opt.id}
+                  onClick={() => onPaperChange(opt.id)}
+                />
+              ))}
+            </div>
+          )}
+          {(attachment?.kind === 'pptx' || attachment?.kind === 'pdf') && !attachment.tooLarge && (
             <>
               <button
                 type="button"
@@ -112,7 +146,7 @@ export default function DocumentViewer({
               <button
                 type="button"
                 className="doc-viewer-open"
-                title="从当前幻灯片开始演示 (Shift+F5)"
+                title="从当前页开始演示 (Shift+F5)"
                 onClick={() => setPresentRequest(cur => ({ from: 'current', seq: (cur?.seq ?? 0) + 1 }))}
               >
                 当前页放映
@@ -159,6 +193,8 @@ export default function DocumentViewer({
               attachment={attachment}
               library={library}
               scheme={scheme}
+              paper={paper}
+              presentRequest={presentRequest}
               onSaved={handleSaved}
               onDirtyChange={setDirty}
               onNotice={onNotice}
@@ -181,6 +217,7 @@ export default function DocumentViewer({
               attachment={attachment}
               library={library}
               scheme={scheme}
+              paper={paper}
               onSaved={handleSaved}
               onDirtyChange={setDirty}
               onNotice={onNotice}
