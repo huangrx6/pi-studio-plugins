@@ -77,8 +77,9 @@ export default function DocxWorkspace({
             editorRef.current = ed as unknown as { save: () => Promise<ArrayBuffer> };
             window.setTimeout(() => { readyRef.current = true; }, 300);
           }}
-          onChange={() => {
+          onChange={(change) => {
             if (!readyRef.current) return;
+            if ((change as { source?: string } | undefined)?.source) return;
             if (!dirtyRef.current) {
               dirtyRef.current = true;
               onDirtyChange(true);

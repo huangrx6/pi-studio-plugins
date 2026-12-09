@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PptxEditor, useSlideshow, useZoom } from '@pptx-editor.dev/react';
+import { PptxEditor, useEditorEvent, useSlideshow, useZoom } from '@pptx-editor.dev/react';
 import '@pptx-editor.dev/react/styles.css';
 import { AlertTriangle } from 'lucide-react';
 import { message } from '../bridge';
@@ -12,17 +12,33 @@ type SlideshowApi = {
   stop: () => void;
 };
 
-function SlideshowBridge({ onBind }: { onBind: (api: SlideshowApi) => void }) {
+function SlideshowBridge({
+  onBind,
+  onUserChange,
+}: {
+  onBind: (api: SlideshowApi) => void;
+  onUserChange: () => void;
+}) {
   const show = useSlideshow();
   const zoom = useZoom();
   const bindRef = useRef(onBind);
   bindRef.current = onBind;
+  const userChangeRef = useRef(onUserChange);
+  userChangeRef.current = onUserChange;
+
   useEffect(() => {
     bindRef.current({ start: show.start, stop: show.stop });
   }, [show.start, show.stop]);
+
   useEffect(() => {
     zoom.fit();
   }, [zoom.fit]);
+
+  // `change.source` is set for loads, refreshes, and recovery; absent only for genuine user edits / undo / redo.
+  useEditorEvent('change', (_snapshot, change) => {
+    if (!change?.source) userChangeRef.current();
+  });
+
   return null;
 }
 
@@ -42,18 +58,23 @@ export default function PptxWorkspace({
   const editorRef = useRef<{ save: () => Uint8Array | null } | null>(null);
   const slideshowRef = useRef<SlideshowApi | null>(null);
   const dirtyRef = useRef(false);
-  const readyRef = useRef(false);
   const revisionRef = useRef(attachment.revision || '');
   revisionRef.current = attachment.revision || revisionRef.current;
   const [err, setErr] = useState('');
 
   useEffect(() => {
     dirtyRef.current = false;
-    readyRef.current = false;
     onDirtyChange(false);
     setErr('');
     revisionRef.current = attachment.revision || '';
   }, [attachment.path, attachment.revision, onDirtyChange]);
+
+  const markDirty = useCallback(() => {
+    if (!dirtyRef.current) {
+      dirtyRef.current = true;
+      onDirtyChange(true);
+    }
+  }, [onDirtyChange]);
 
   useEffect(() => {
     if (!presentRequest?.seq) return;
@@ -109,17 +130,9 @@ export default function PptxWorkspace({
           notesPane={true}
           onReady={(ed) => {
             editorRef.current = ed as unknown as { save: () => Uint8Array | null };
-            window.setTimeout(() => { readyRef.current = true; }, 350);
-          }}
-          onChange={() => {
-            if (!readyRef.current) return;
-            if (!dirtyRef.current) {
-              dirtyRef.current = true;
-              onDirtyChange(true);
-            }
           }}
         >
-          <SlideshowBridge onBind={(api) => { slideshowRef.current = api; }} />
+          <SlideshowBridge onBind={(api) => { slideshowRef.current = api; }} onUserChange={markDirty} />
         </PptxEditor>
       </div>
     </div>
