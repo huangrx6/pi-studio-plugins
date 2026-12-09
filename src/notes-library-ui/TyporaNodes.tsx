@@ -296,17 +296,20 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
   }
 
   function copyCode() {
-    const el = document.createElement('textarea');
-    el.value = textContent;
-    el.className = 'clipboard-helper';
-    document.body.append(el);
-    el.select();
-    const ok = document.execCommand('copy');
-    el.remove();
-    if (ok) {
+    const done = () => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1400);
-    }
+    };
+    void request('writeClipboard', { text: textContent }).then(done).catch(() => {
+      const el = document.createElement('textarea');
+      el.value = textContent;
+      el.className = 'clipboard-helper';
+      document.body.append(el);
+      el.select();
+      const ok = document.execCommand('copy');
+      el.remove();
+      if (ok) done();
+    });
   }
 
   if (isVisual) {

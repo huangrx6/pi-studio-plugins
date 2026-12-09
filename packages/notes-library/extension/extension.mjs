@@ -221,6 +221,13 @@ export async function activate({ dataDirectory }, native = desktop) {
         case 'openFile': return await store.openFile(params, target => native().openPath(target));
         case 'revealFile': return await store.revealFile(params, target => native().showItemInFolder(target));
         case 'copyFullPath': return await store.copyFullPath(params, text => native().writeClipboard(text));
+        case 'writeClipboard': {
+          if (typeof params?.text !== 'string' || Buffer.byteLength(params.text, 'utf8') > 4 * 1024 * 1024) {
+            throw new NotesError('剪贴板内容无效或过大。');
+          }
+          native().writeClipboard(params.text);
+          return { copied: true };
+        }
         case 'openLink': {
           let url;
           try { url = new URL(params.url); } catch { throw new NotesError('链接无效。'); }

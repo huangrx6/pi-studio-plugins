@@ -211,20 +211,28 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  function copyPlainText(value: string): boolean {
-    const input = document.createElement('textarea');
-    input.value = value;
-    input.className = 'clipboard-helper';
-    document.body.append(input);
-    input.select();
-    const ok = document.execCommand('copy');
-    input.remove();
-    return ok;
+  function copyPlainText(value: string, successToast: string) {
+    void request('writeClipboard', { text: value })
+      .then(() => setToast(successToast))
+      .catch(() => {
+        try {
+          const input = document.createElement('textarea');
+          input.value = value;
+          input.className = 'clipboard-helper';
+          document.body.append(input);
+          input.focus();
+          input.select();
+          const ok = document.execCommand('copy');
+          input.remove();
+          if (ok) { setToast(successToast); return; }
+        } catch { /* ignore */ }
+        setError('复制到剪贴板失败，请重试。');
+      });
   }
 
   function copyCurrentNote() {
     if (!opened) return;
-    if (copyPlainText(opened.text)) setToast('已复制全文');
+    copyPlainText(opened.text, '已复制全文');
   }
 
   useEffect(() => {
@@ -909,11 +917,11 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       case 'ask-ai': askAboutNote(first.path); return;
       case 'copy-wikilink': {
         const wikilink = `[[${label(first.name)}]]`;
-        if (copyPlainText(wikilink)) setToast(`已复制双链 ${wikilink}`);
+        copyPlainText(wikilink, `已复制双链 ${wikilink}`);
         return;
       }
       case 'copy-relative-path':
-        if (copyPlainText(first.path)) setToast('已复制相对路径');
+        copyPlainText(first.path, '已复制相对路径');
         return;
       case 'copy-full-path':
         void request('copyFullPath', { path: first.path, library: library.id })
@@ -1152,7 +1160,7 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           onTogglePin={togglePinTab}
           onNewNote={() => newEntry(undefined, 'markdown')}
           onReveal={revealFile}
-          onCopyRelativePath={p => { if (copyPlainText(p)) setToast('已复制相对路径'); }}
+          onCopyRelativePath={p => copyPlainText(p, '已复制相对路径')}
         />
         <div className="toolbar-actions">
           {editable && <IconButton label="大纲与反向链接" aria-pressed={outline} onClick={() => patchView({ outline: !outline })}><ListTree size="calc(var(--icon-md) + 1px)" /></IconButton>}
