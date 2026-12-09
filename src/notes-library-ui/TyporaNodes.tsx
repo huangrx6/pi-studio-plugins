@@ -173,8 +173,8 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
       const pos = typeof getPos === 'function' ? getPos() : undefined;
       if (typeof pos !== 'number') return;
       const { from, to } = editor.state.selection;
-      const inside = from >= pos && to <= pos + node.nodeSize;
-      if (inside) {
+      const insideText = from > pos && to < pos + node.nodeSize;
+      if (insideText) {
         setEditingVisual(true);
       } else if (node.textContent.trim()) {
         setEditingVisual(false);
@@ -193,9 +193,9 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
   }, [editor, getPos, isVisual, node]);
 
   useEffect(() => {
-    if (!isVisual) return;
+    if (!isMath) return;
     if (selected) setEditingVisual(true);
-  }, [isVisual, selected]);
+  }, [isMath, selected]);
 
   function toggleVisualEditor() {
     const showCode = editingVisual || !textContent.trim();
@@ -249,16 +249,22 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
         <div
           className="typora-visual-preview"
           contentEditable={false}
+          onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
           onClick={() => {
-            if (isMermaid && !showCode && mermaidSvg) {
-              openMermaidZoom();
+            if (isMermaid) {
+              if (mermaidSvg) openMermaidZoom();
+              else if (!showCode) toggleVisualEditor();
               return;
             }
             toggleVisualEditor();
           }}
-          title={showCode ? '点击收起源码 (Esc / ⌘↩)' : (isMermaid && mermaidSvg ? '点击放大查看图表（滚轮缩放 / 拖拽）' : '点击编辑源码')}
+          title={isMermaid ? '点击放大查看图表（点右上角「编辑」修改源码）' : (showCode ? '点击收起源码 (Esc / ⌘↩)' : '点击编辑源码')}
         >
-          <div className="typora-visual-actions" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="typora-visual-actions"
+            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <span className="typora-visual-badge">{isMath ? 'LaTeX' : 'Mermaid'}</span>
             {isMermaid && mermaidSvg && (
               <button
@@ -467,7 +473,15 @@ export function createTyporaCodeBlock(renderContextRef: { current: TyporaRenderC
       };
     },
     addNodeView() {
-      return ReactNodeViewRenderer(TyporaCodeBlockView);
+      return ReactNodeViewRenderer(TyporaCodeBlockView, {
+        stopEvent: ({ event }) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest('.typora-visual-preview, .typora-code-header')) {
+            return true;
+          }
+          return false;
+        },
+      });
     },
   });
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-09T05:52:31.217Z",
+  "updatedAt": "2026-12-09T05:54:23.060Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -303,10 +303,10 @@
       "icon": "assets/icon.png",
       "versions": [
         {
-          "version": "1.7.7",
+          "version": "1.7.8",
           "packagePath": "packages/notes-library",
-          "sha256": "41388bbb64a649120768df1849e19eb62539cf665326c10fb3ad489054951d97",
-          "publishedAt": "2026-12-09T06:35:00.000Z"
+          "sha256": "d692dacbd1b62672d2c38add8e8dcfb1d7f6a048d1dd3e0c3376037f1c96fcea",
+          "publishedAt": "2026-12-09T06:50:00.000Z"
         }
       ]
     },
