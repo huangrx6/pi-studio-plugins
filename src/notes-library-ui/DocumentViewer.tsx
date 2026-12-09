@@ -115,7 +115,7 @@ export default function DocumentViewer({
         {dirty && <span className="doc-viewer-dirty" role="status">未保存</span>}
         <span className="doc-viewer-spacer" />
         <div className="doc-viewer-actions">
-          {onPaperChange && (attachment?.kind === 'docx' || attachment?.kind === 'pdf') && !attachment.tooLarge && (
+          {onPaperChange && (attachment?.kind === 'docx' || attachment?.kind === 'pdf' || attachment?.kind === 'spreadsheet') && !attachment.tooLarge && (
             <div className="doc-viewer-paper" role="group" aria-label="纸张颜色">
               <span className="doc-viewer-paper-label">纸张</span>
               {PAPER_OPTIONS.map(opt => (
@@ -206,6 +206,7 @@ export default function DocumentViewer({
               attachment={attachment}
               library={library}
               scheme={scheme}
+              paper={paper}
               onSaved={handleSaved}
               onDirtyChange={setDirty}
               onNotice={onNotice}

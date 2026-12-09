@@ -46,7 +46,7 @@
       "summary": "边写边渲染的本地 PARA 知识库，同一处阅读、实时编辑与 AI 检索。",
       "description": "连接已有笔记目录，内置 Typora 风格无缝所见即所得 Markdown 编辑器（兼容 Obsidian 90 Assets 与 ![[...]] 图片/附件嵌入、附件补全与灯箱、矢量 PDF/HTML 导出、Mermaid 与 KaTeX 公式）、虚拟化目录树（多选拖拽、行内新建重命名、⌘O 快速切换、事务型移动与链接自动改写、Radix 右键菜单）、以及统一风格的 PDF/Excel/CSV/Word/PPT/图片全格式内联编辑与保存。",
       "keywords": ["知识库", "笔记库", "PARA", "Markdown", "HTML", "PDF", "Excel", "Word", "PPT", "学习", "notes"],
-      "publishedAt": "2026-12-09T05:45:00.000Z",
+      "publishedAt": "2026-12-09T06:00:00.000Z",
       "media": {
         "cover": {
           "dark": "previews/notes-library-cover-dark.webp",

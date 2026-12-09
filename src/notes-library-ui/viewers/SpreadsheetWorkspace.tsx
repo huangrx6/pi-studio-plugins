@@ -1,11 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createUniver, defaultTheme, LocaleType, mergeLocales } from '@univerjs/presets';
+import { createUniver, defaultTheme, greenTheme, LocaleType, mergeLocales } from '@univerjs/presets';
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
 import UniverPresetSheetsCoreZhCN from '@univerjs/preset-sheets-core/locales/zh-CN';
 import '@univerjs/preset-sheets-core/lib/index.css';
 import { AlertTriangle } from 'lucide-react';
 import { message, type AttachmentData } from '../bridge';
+import type { PaperTone } from '../viewState';
 import { dataUrlToUint8Array, saveAttachmentBytes, saveAttachmentText, type EditorWorkspaceProps } from './doc-utils';
+
+function buildUniverTheme(paper: PaperTone, isDark: boolean) {
+  if (isDark) {
+    return {
+      ...defaultTheme,
+      gray: { ...defaultTheme.gray, 0: '#181a1f', 50: '#1f2229', 100: '#272b34' },
+    };
+  }
+  if (paper === 'warm') {
+    return {
+      ...defaultTheme,
+      gray: { ...defaultTheme.gray, 0: '#faf5e6', 50: '#f4efe0', 100: '#ebe4d2' },
+    };
+  }
+  if (paper === 'green') {
+    return {
+      ...greenTheme,
+      gray: { ...greenTheme.gray, 0: '#ecf5ec', 50: '#e2efe2', 100: '#d7e8d7' },
+    };
+  }
+  return defaultTheme;
+}
 
 function parseCsvRows(text: string): string[][] {
   const rows: string[][] = [];
@@ -71,8 +94,23 @@ function hexToArgb(hex?: string): string | undefined {
   return undefined;
 }
 
-function extractExcelCell(value: unknown): { v?: string | number | boolean; f?: string; t?: number } {
-  if (value === null || value === undefined) return {};
+function borderStyleToUniver(style?: string): number {
+  switch (style) {
+    case 'thin': return 1;
+    case 'hair': return 2;
+    case 'dotted': return 3;
+    case 'dashed': return 4;
+    case 'medium': return 8;
+    case 'double': return 6;
+    case 'thick': return 13;
+    default: return 1;
+  }
+}
+
+function extractExcelCell(value: unknown, formulaOverride?: string): { v?: string | number | boolean; f?: string; t?: number } {
+  if (value === null || value === undefined) {
+    return formulaOverride ? { f: formulaOverride.startsWith('=') ? formulaOverride : `=${formulaOverride}` } : {};
+  }
   if (typeof value === 'number') return { v: value, t: 2 };
   if (typeof value === 'boolean') return { v: value ? 1 : 0, t: 3 };
   if (typeof value === 'string') return { v: value, t: 1 };
@@ -83,16 +121,19 @@ function extractExcelCell(value: unknown): { v?: string | number | boolean; f?: 
   if (typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     if (Array.isArray(obj.richText)) {
-      return { v: obj.richText.map((p: { text?: string }) => p.text || '').join(''), t: 1 };
+      return { v: obj.richText.map((p: { text?: string }) => p?.text || '').join(''), t: 1 };
     }
-    if (typeof obj.formula === 'string') {
-      const f = obj.formula.startsWith('=') ? obj.formula : `=${obj.formula}`;
-      const res = obj.result !== undefined ? extractExcelCell(obj.result) : {};
-      return { ...res, f };
+    const rawFormula = typeof obj.formula === 'string' && obj.formula ? obj.formula : formulaOverride;
+    if (rawFormula || typeof obj.sharedFormula === 'string') {
+      const f = rawFormula ? (rawFormula.startsWith('=') ? rawFormula : `=${rawFormula}`) : undefined;
+      const res = obj.result !== undefined && obj.result !== null ? extractExcelCell(obj.result) : {};
+      return f ? { ...res, f } : res;
     }
-    if (obj.result !== undefined) return extractExcelCell(obj.result);
-    if (typeof obj.text === 'string') return { v: obj.text, t: 1 };
     if (typeof obj.error === 'string') return { v: obj.error, t: 1 };
+    if (obj.result !== undefined && obj.result !== null) return extractExcelCell(obj.result);
+    if (obj.text !== undefined && obj.text !== null) return extractExcelCell(obj.text);
+    if (typeof obj.hyperlink === 'string') return { v: obj.hyperlink, t: 1 };
+    return {};
   }
   return { v: String(value), t: 1 };
 }
@@ -164,10 +205,17 @@ async function attachmentToWorkbookData(attachment: AttachmentData): Promise<Rec
       const row = ws.getRow(r);
       if (row.height) rowData[r - 1] = { h: Math.round(row.height * 1.33) };
       row.eachCell({ includeEmpty: false }, (cell, colNum) => {
-        const extracted = extractExcelCell(cell.value);
+        let resolvedFormula: string | undefined;
+        try {
+          if (typeof cell.formula === 'string' && cell.formula) resolvedFormula = cell.formula;
+        } catch { /* ignore shared formula getter errors */ }
+        const extracted = extractExcelCell(cell.value, resolvedFormula);
         const s: Record<string, any> = {};
+        if (cell.font?.name) s.ff = cell.font.name;
         if (cell.font?.bold) s.bl = 1;
         if (cell.font?.italic) s.it = 1;
+        if (cell.font?.underline) s.ul = { s: 1 };
+        if (cell.font?.strike) s.st = { s: 1 };
         if (cell.font?.size) s.fs = cell.font.size;
         const fg = argbToHex((cell.font?.color as { argb?: string } | undefined)?.argb);
         if (fg) s.cl = { rgb: fg };
@@ -179,7 +227,26 @@ async function attachmentToWorkbookData(attachment: AttachmentData): Promise<Rec
         if (cell.alignment?.horizontal === 'left') s.ht = 1;
         if (cell.alignment?.horizontal === 'center') s.ht = 2;
         if (cell.alignment?.horizontal === 'right') s.ht = 3;
+        if (cell.alignment?.vertical === 'top') s.vt = 1;
+        if (cell.alignment?.vertical === 'middle') s.vt = 2;
+        if (cell.alignment?.vertical === 'bottom') s.vt = 3;
         if (cell.alignment?.wrapText) s.tb = 3;
+        if (typeof cell.numFmt === 'string' && cell.numFmt && cell.numFmt !== 'General') {
+          s.n = { pattern: cell.numFmt };
+        }
+        if (cell.border && typeof cell.border === 'object') {
+          const bd: Record<string, { s: number; cl: { rgb: string } }> = {};
+          const mapSide = (side: any, key: 't' | 'b' | 'l' | 'r') => {
+            if (side?.style) {
+              bd[key] = { s: borderStyleToUniver(side.style), cl: { rgb: argbToHex(side.color?.argb) || '#d1d5db' } };
+            }
+          };
+          mapSide(cell.border.top, 't');
+          mapSide(cell.border.bottom, 'b');
+          mapSide(cell.border.left, 'l');
+          mapSide(cell.border.right, 'r');
+          if (Object.keys(bd).length) s.bd = bd;
+        }
 
         if (!cellData[r - 1]) cellData[r - 1] = {};
         cellData[r - 1][colNum - 1] = {
@@ -304,6 +371,9 @@ async function snapshotToXlsxBytes(snapshot: Record<string, any>): Promise<Uint8
           if (styleObj.ht === 3) alignment.horizontal = 'right';
           if (styleObj.tb === 3) alignment.wrapText = true;
           if (Object.keys(alignment).length) excelCell.alignment = alignment;
+          if (typeof styleObj.n?.pattern === 'string' && styleObj.n.pattern) {
+            excelCell.numFmt = styleObj.n.pattern;
+          }
         }
       }
     }
@@ -322,6 +392,7 @@ export default function SpreadsheetWorkspace({
   attachment,
   library,
   scheme,
+  paper = 'white',
   onSaved,
   onDirtyChange,
   onNotice,
@@ -336,6 +407,11 @@ export default function SpreadsheetWorkspace({
   const [err, setErr] = useState('');
 
   const isLegacyXls = attachment.ext === '.xls';
+  const useDark = paper === 'theme' && scheme === 'dark';
+  const useDarkRef = useRef(useDark);
+  useDarkRef.current = useDark;
+  const paperRef = useRef(paper);
+  paperRef.current = paper;
 
   useEffect(() => {
     if (isLegacyXls) {
@@ -345,7 +421,7 @@ export default function SpreadsheetWorkspace({
     }
     let disposed = false;
     let instance: { dispose: () => void } | null = null;
-    let cmdSub: { dispose: () => void } | null = null;
+    let cmdSub: { dispose?: () => void } | null = null;
     setLoading(true);
     setErr('');
     dirtyRef.current = false;
@@ -361,8 +437,8 @@ export default function SpreadsheetWorkspace({
         locales: {
           [LocaleType.ZH_CN]: mergeLocales(UniverPresetSheetsCoreZhCN),
         },
-        theme: defaultTheme,
-        darkMode: scheme === 'dark',
+        theme: buildUniverTheme(paperRef.current, useDarkRef.current),
+        darkMode: useDarkRef.current,
         presets: [
           UniverSheetsCorePreset({
             container: containerRef.current,
@@ -373,10 +449,10 @@ export default function SpreadsheetWorkspace({
       univerApiRef.current = univerAPI;
       univerAPI.createWorkbook(wbData);
 
-      // Mark dirty on any user sheet mutation after initial mount
+      // Mark dirty on any user sheet mutation after initial mount (Univer v0.18 Facade addEvent API)
       let armed = false;
       window.setTimeout(() => { armed = true; }, 350);
-      cmdSub = univerAPI.onCommandExecuted((cmd: { id?: string }) => {
+      const onCmd = (cmd: { id?: string }) => {
         if (!armed || disposed) return;
         const id = String(cmd?.id || '');
         if (id.includes('mutation') && (id.startsWith('sheet.') || id.startsWith('doc.'))) {
@@ -385,7 +461,12 @@ export default function SpreadsheetWorkspace({
             onDirtyChange(true);
           }
         }
-      });
+      };
+      if (typeof univerAPI.addEvent === 'function' && univerAPI.Event?.CommandExecuted) {
+        cmdSub = univerAPI.addEvent(univerAPI.Event.CommandExecuted, onCmd);
+      } else if (typeof (univerAPI as any).onCommandExecuted === 'function') {
+        cmdSub = (univerAPI as any).onCommandExecuted(onCmd);
+      }
 
       if (!disposed) setLoading(false);
     }
@@ -400,16 +481,19 @@ export default function SpreadsheetWorkspace({
     return () => {
       disposed = true;
       univerApiRef.current = null;
-      try { cmdSub?.dispose(); } catch { /* ignore */ }
+      try { cmdSub?.dispose?.(); } catch { /* ignore */ }
       try { instance?.dispose(); } catch { /* ignore */ }
     };
   }, [attachment.path, attachment.revision, isLegacyXls]);
 
   useEffect(() => {
     try {
-      univerApiRef.current?.toggleDarkMode?.(scheme === 'dark');
+      const api = univerApiRef.current;
+      if (!api) return;
+      api.toggleDarkMode?.(useDark);
+      api.setTheme?.(buildUniverTheme(paper, useDark));
     } catch { /* ignore */ }
-  }, [scheme]);
+  }, [paper, useDark]);
 
   const performSave = useCallback(async () => {
     const api = univerApiRef.current;
@@ -466,7 +550,7 @@ export default function SpreadsheetWorkspace({
     <div className="doc-viewer-body is-spreadsheet">
       {err && <div className="error-strip" role="alert"><AlertTriangle size={14} /><span>{err}</span></div>}
       {loading && <div className="note-rendering">正在启动电子表格引擎…</div>}
-      {!isLegacyXls && <div ref={containerRef} className="notes-univer-host" />}
+      {!isLegacyXls && <div ref={containerRef} className="notes-univer-host" data-paper={paper} />}
     </div>
   );
 }

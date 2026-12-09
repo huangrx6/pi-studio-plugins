@@ -1909,13 +1909,32 @@ kbd {
   overflow: hidden;
   --univer-bg-color: var(--bg);
 }
+.notes-univer-host::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+.notes-univer-host[data-paper="warm"]::after {
+  background: #faf3dc;
+  opacity: 1;
+}
+.notes-univer-host[data-paper="green"]::after {
+  background: #e9f4e9;
+  opacity: 1;
+}
 
 /* Unified Theme Bridge for DOCX & PPTX OOXML Editors (uses non-cyclic --kn-* tokens).
- * Target the editor roots directly (higher specificity than lazy-loaded .docx-editor/.dark)
+ * Target both outer and nested .docx-editor roots (Viewport creates an inner .docx-editor.dark)
  * and NEVER override Tailwind HSL triplet vars (--background/--foreground/--primary/etc.) with hex colors. */
 .notes-office-surface,
 .notes-office-surface .docx-editor,
 .notes-office-surface .docx-editor.dark,
+.notes-office-surface .docx-editor.dark .docx-editor,
 .notes-office-surface .pptx-editor,
 .notes-office-surface .pptx-editor.dark {
   --doc-bg: var(--kn-bg);
@@ -1961,41 +1980,54 @@ kbd {
   min-height: 0;
   background: var(--doc-bg);
 }
-/* Document Paper Color modes for Word (higher specificity than lazy-loaded .docx-editor.dark) */
-.notes-office-surface .docx-editor.notes-docx-composed[data-paper="white"],
-.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="white"] {
+/* Document Paper Color modes for Word (must target nested .docx-editor inside Viewport too!) */
+.notes-office-surface .notes-docx-composed[data-paper="white"],
+.notes-office-surface .notes-docx-composed[data-paper="white"] .docx-editor,
+.notes-office-surface .notes-docx-composed[data-paper="white"] .docx-editor.dark {
   --doc-page-bg: #ffffff;
   --doc-page-bg-rendered: #ffffff;
   --doc-page-text: #111827;
   --doc-caret: #18181b;
 }
-.notes-office-surface .docx-editor.notes-docx-composed[data-paper="warm"],
-.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="warm"] {
+.notes-office-surface .notes-docx-composed[data-paper="warm"],
+.notes-office-surface .notes-docx-composed[data-paper="warm"] .docx-editor,
+.notes-office-surface .notes-docx-composed[data-paper="warm"] .docx-editor.dark {
   --doc-page-bg: #faf5e6;
   --doc-page-bg-rendered: #faf5e6;
   --doc-page-text: #1c1917;
   --doc-caret: #1c1917;
 }
-.notes-office-surface .docx-editor.notes-docx-composed[data-paper="green"],
-.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="green"] {
+.notes-office-surface .notes-docx-composed[data-paper="green"],
+.notes-office-surface .notes-docx-composed[data-paper="green"] .docx-editor,
+.notes-office-surface .notes-docx-composed[data-paper="green"] .docx-editor.dark {
   --doc-page-bg: #ecf5ec;
   --doc-page-bg-rendered: #ecf5ec;
   --doc-page-text: #142218;
   --doc-caret: #142218;
 }
-.notes-office-surface .docx-editor.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(.docx-paginated-surface, .docx-preview-surface) .docx-page {
-  background: var(--doc-page-bg-rendered) !important;
-  color: var(--doc-page-text);
+.notes-office-surface .notes-docx-composed[data-paper="white"] .docx-page {
+  background: #ffffff !important;
+  color: #111827 !important;
   box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
 }
-.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+.notes-office-surface .notes-docx-composed[data-paper="warm"] .docx-page {
+  background: #faf5e6 !important;
+  color: #1c1917 !important;
+  box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
+}
+.notes-office-surface .notes-docx-composed[data-paper="green"] .docx-page {
+  background: #ecf5ec !important;
+  color: #142218 !important;
+  box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
+}
+.notes-office-surface .notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
   .docx-page-content,
   .docx-page > .docx-hf > :not([data-no-color-invert]),
   .docx-page > .docx-hf-behind-layer,
   .docx-page > .docx-notes,
   .docx-page > .docx-drawing-layer
 ),
-.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+.notes-office-surface .notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
   .docx-page-content,
   .docx-page > .docx-hf > :not([data-no-color-invert]),
   .docx-page > .docx-hf-behind-layer,
@@ -2004,7 +2036,7 @@ kbd {
 ) :is(img, svg, canvas, video, [data-no-color-invert], [data-highlight]) {
   filter: none !important;
 }
-.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+.notes-office-surface .notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
   .docx-page-content,
   .docx-page > .docx-hf > :not([data-no-color-invert]),
   .docx-page > .docx-hf-behind-layer,
@@ -2013,16 +2045,20 @@ kbd {
 ) ::selection {
   background-color: rgba(59, 130, 246, 0.26);
 }
-.notes-office-surface .docx-editor.dark.notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
+.notes-office-surface .notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
   .docx-comment-overlay,
   .docx-text-highlight-overlay
 ) {
   mix-blend-mode: multiply;
 }
 /* Dark-paper Word mode ("跟随主题" in dark scheme): match inverted white (#1f1f1f) to page bg so white table cells never turn pitch-black */
-.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] {
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"],
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] .docx-editor {
   --doc-page-bg: #1f1f1f;
   --doc-page-bg-rendered: #1f1f1f;
+}
+.notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] .docx-page {
+  background: #1f1f1f !important;
 }
 .notes-office-surface .docx-editor.dark.notes-docx-composed[data-paper="theme"] :is(
   .docx-page-content,
