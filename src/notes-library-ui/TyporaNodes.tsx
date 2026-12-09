@@ -71,25 +71,82 @@ function loadMermaid() {
   return mermaidLoader;
 }
 
+let mermaidQueue: Promise<void> = Promise.resolve();
+function enqueueMermaid<T>(task: () => Promise<T>): Promise<T> {
+  const run = mermaidQueue.then(task, task);
+  mermaidQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function isInRenderTree(el: HTMLElement | null): boolean {
+  if (typeof window === 'undefined' || window.innerWidth <= 0 || window.innerHeight <= 0) return false;
+  if (document.visibilityState === 'hidden') return false;
+  if (!el || !el.isConnected) return false;
+  return el.getClientRects().length > 0;
+}
+
 function MermaidDiagram({ code, scheme, onSvgChange }: { code: string; scheme: Scheme; onSvgChange?: (svg: string) => void }) {
   const uid = useId().replace(/:/g, '');
+  const hostRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
+  const [renderTick, setRenderTick] = useState(0);
+  const pendingRenderRef = useRef(false);
   const onSvgChangeRef = useRef(onSvgChange);
   onSvgChangeRef.current = onSvgChange;
+
+  // Retry automatically when a hidden iframe/panel (display: none while switching conversations) becomes visible again
+  useEffect(() => {
+    const bumpIfPending = () => {
+      if (pendingRenderRef.current && isInRenderTree(hostRef.current)) {
+        pendingRenderRef.current = false;
+        setRenderTick(t => t + 1);
+      }
+    };
+    const el = hostRef.current;
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(bumpIfPending) : null;
+    if (ro && el) ro.observe(el);
+    window.addEventListener('resize', bumpIfPending);
+    document.addEventListener('visibilitychange', bumpIfPending);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', bumpIfPending);
+      document.removeEventListener('visibilitychange', bumpIfPending);
+    };
+  }, []);
 
   useEffect(() => {
     const trimmed = code.trim();
     if (!trimmed) {
+      pendingRenderRef.current = false;
       setSvg('');
       setError('');
       onSvgChangeRef.current?.('');
       return;
     }
+    if (!isInRenderTree(hostRef.current)) {
+      pendingRenderRef.current = true;
+      return;
+    }
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void loadMermaid().then(async (mermaid) => {
+      if (cancelled) return;
+      if (!isInRenderTree(hostRef.current)) {
+        pendingRenderRef.current = true;
+        return;
+      }
+      void enqueueMermaid(async () => {
         if (cancelled) return;
+        if (!isInRenderTree(hostRef.current)) {
+          pendingRenderRef.current = true;
+          return;
+        }
+        const mermaid = await loadMermaid();
+        if (cancelled) return;
+        if (!isInRenderTree(hostRef.current)) {
+          pendingRenderRef.current = true;
+          return;
+        }
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
@@ -98,33 +155,49 @@ function MermaidDiagram({ code, scheme, onSvgChange }: { code: string; scheme: S
         });
         const rendered = await mermaid.render(`typora-mmd-${uid}-${Date.now()}`, trimmed);
         if (!cancelled) {
+          pendingRenderRef.current = false;
           setSvg(rendered.svg);
           setError('');
           onSvgChangeRef.current?.(rendered.svg);
         }
       }).catch((reason) => {
-        if (!cancelled) {
-          setError(reason instanceof Error ? reason.message : 'Mermaid 语法有误');
-          onSvgChangeRef.current?.('');
+        if (cancelled) return;
+        const msg = reason instanceof Error ? reason.message : String(reason || 'Mermaid 语法有误');
+        // Hidden iframe / mid-transition layout race: defer and auto-retry once back in render tree
+        if (/render tree|getBBox|not rendered/i.test(msg) || !isInRenderTree(hostRef.current)) {
+          pendingRenderRef.current = true;
+          setError('');
+          requestAnimationFrame(() => {
+            if (!cancelled && pendingRenderRef.current && isInRenderTree(hostRef.current)) {
+              pendingRenderRef.current = false;
+              setRenderTick(t => t + 1);
+            }
+          });
+          return;
         }
+        setError(msg);
+        onSvgChangeRef.current?.('');
       });
     }, 180);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [code, scheme, uid]);
+  }, [code, scheme, uid, renderTick]);
 
-  if (!code.trim()) {
-    return <div className="typora-visual-empty">输入 Mermaid 语法，实时渲染流程图 / 时序图…</div>;
-  }
-  if (error) {
-    return <div className="typora-visual-error">{error}</div>;
-  }
-  if (!svg) {
-    return <div className="typora-visual-empty">正在渲染图表…</div>;
-  }
-  return <div className="typora-mermaid-svg" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return (
+    <div ref={hostRef} className="typora-mermaid-host">
+      {!code.trim() ? (
+        <div className="typora-visual-empty">输入 Mermaid 语法，实时渲染流程图 / 时序图…</div>
+      ) : error ? (
+        <div className="typora-visual-error">{error}</div>
+      ) : !svg ? (
+        <div className="typora-visual-empty">正在渲染图表…</div>
+      ) : (
+        <div className="typora-mermaid-svg" dangerouslySetInnerHTML={{ __html: svg }} />
+      )}
+    </div>
+  );
 }
 
 function KatexFormula({ code }: { code: string }) {
