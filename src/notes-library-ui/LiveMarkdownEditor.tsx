@@ -16,7 +16,7 @@ import { splitFrontmatter } from './frontmatter';
 import { getDraggedEntries, message, request, setDraggedEntries, type Entry } from './bridge';
 import { primaryModifier } from './viewState';
 import { TreeContextMenu, type MenuGroups } from './Menus';
-import { ImageLightbox } from './ImageLightbox';
+import { ImageLightbox, type LightboxPayload } from './ImageLightbox';
 import {
   createTyporaActiveSyntax,
   createTyporaCodeBlock,
@@ -336,7 +336,7 @@ export function LiveMarkdownEditor({
   const [bubble, setBubble] = useState<BubblePopup | null>(null);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [tableBar, setTableBar] = useState<TableBarPopup | null>(null);
-  const [lightbox, setLightbox] = useState<{ src: string; title: string; path?: string } | null>(null);
+  const [lightbox, setLightbox] = useState<LightboxPayload | null>(null);
 
   const renderContextRef = useRef<TyporaRenderContext>({ from, library, scheme });
   renderContextRef.current = {
@@ -1037,6 +1037,7 @@ export function LiveMarkdownEditor({
       {lightbox && (
         <ImageLightbox
           src={lightbox.src}
+          svg={lightbox.svg}
           title={lightbox.title}
           path={lightbox.path}
           onClose={() => setLightbox(null)}

@@ -2,17 +2,22 @@ import { useEffect, useState } from 'react';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 import { FolderSearch, Pencil, RotateCw, X, ZoomIn, ZoomOut } from 'lucide-react';
 
+export type LightboxPayload = {
+  src?: string;
+  svg?: string;
+  title: string;
+  path?: string;
+};
+
 export function ImageLightbox({
   src,
+  svg,
   title,
   path,
   onClose,
   onEdit,
   onReveal,
-}: {
-  src: string;
-  title: string;
-  path?: string;
+}: LightboxPayload & {
   onClose: () => void;
   onEdit?: (path: string) => void;
   onReveal?: (path: string) => void;
@@ -23,11 +28,12 @@ export function ImageLightbox({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
   return (
@@ -35,14 +41,14 @@ export function ImageLightbox({
       className="notes-lightbox-scrim"
       role="dialog"
       aria-modal="true"
-      aria-label={title || '图片预览'}
+      aria-label={title || '放大预览'}
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
-      <TransformWrapper initialScale={1} minScale={0.25} maxScale={6} centerOnInit doubleClick={{ mode: 'toggle' }}>
+      <TransformWrapper initialScale={1} minScale={0.25} maxScale={8} centerOnInit doubleClick={{ mode: 'toggle' }}>
         {({ zoomIn, zoomOut, resetTransform }) => (
           <>
             <header className="notes-lightbox-bar">
-              <span className="notes-lightbox-title" title={path || title}>{title || path || '图片预览'}</span>
+              <span className="notes-lightbox-title" title={path || title}>{title || path || '放大预览'}</span>
               <div className="notes-lightbox-actions">
                 <button type="button" onClick={() => zoomOut()} title="缩小"><ZoomOut size={15} /></button>
                 <button type="button" onClick={() => resetTransform()} title="适应窗口">重置</button>
@@ -63,13 +69,21 @@ export function ImageLightbox({
             </header>
             <div className="notes-lightbox-stage">
               <TransformComponent wrapperStyle={{ width: '100%', height: '100%' }}>
-                <img
-                  src={src}
-                  alt={title}
-                  className="notes-lightbox-img"
-                  style={{ transform: `rotate(${rotation}deg)` }}
-                  draggable={false}
-                />
+                {svg ? (
+                  <div
+                    className="notes-lightbox-svg"
+                    style={{ transform: `rotate(${rotation}deg)` }}
+                    dangerouslySetInnerHTML={{ __html: svg }}
+                  />
+                ) : (
+                  <img
+                    src={src}
+                    alt={title}
+                    className="notes-lightbox-img"
+                    style={{ transform: `rotate(${rotation}deg)` }}
+                    draggable={false}
+                  />
+                )}
               </TransformComponent>
             </div>
           </>

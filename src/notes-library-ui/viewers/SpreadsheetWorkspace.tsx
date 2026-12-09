@@ -449,17 +449,22 @@ export default function SpreadsheetWorkspace({
       univerApiRef.current = univerAPI;
       univerAPI.createWorkbook(wbData);
 
-      // Mark dirty on any user sheet mutation after initial mount (Univer v0.18 Facade addEvent API)
+      // Mark dirty only on real user-initiated editing COMMANDs (CommandType.COMMAND === 0).
+      // Internal MUTATIONs (type 2, such as async formula recalculation on open) and UI OPERATIONs (type 1)
+      // must NOT mark a freshly opened workbook as unsaved.
       let armed = false;
-      window.setTimeout(() => { armed = true; }, 350);
-      const onCmd = (cmd: { id?: string }) => {
+      window.setTimeout(() => { armed = true; }, 600);
+      const READONLY_SHEET_CMD = /^sheet\.command\.(copy|scroll|zoom|select|activate|focus|move-selection|set-selections|set-worksheet-active|set-zoom|toggle-gridlines)/i;
+      const onCmd = (cmd: { id?: string; type?: number }) => {
         if (!armed || disposed) return;
         const id = String(cmd?.id || '');
-        if (id.includes('mutation') && (id.startsWith('sheet.') || id.startsWith('doc.'))) {
-          if (!dirtyRef.current) {
-            dirtyRef.current = true;
-            onDirtyChange(true);
-          }
+        if (cmd?.type !== undefined && cmd.type !== 0) return;
+        const isUserEdit = (id.startsWith('sheet.command.') && !READONLY_SHEET_CMD.test(id))
+          || id === 'univer.command.undo'
+          || id === 'univer.command.redo';
+        if (isUserEdit && !dirtyRef.current) {
+          dirtyRef.current = true;
+          onDirtyChange(true);
         }
       };
       if (typeof univerAPI.addEvent === 'function' && univerAPI.Event?.CommandExecuted) {

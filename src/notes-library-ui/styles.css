@@ -2283,6 +2283,24 @@ kbd {
   border-radius: 6px;
   transition: transform 140ms ease;
 }
+.notes-lightbox-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 32px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 50%);
+  transition: transform 140ms ease;
+}
+.notes-lightbox-svg svg {
+  max-width: none !important;
+  width: min(86vw, 1360px) !important;
+  height: auto !important;
+  max-height: calc(100vh - 150px);
+  display: block;
+}
 
 /* ============================================================================
  * Pure Typora-Style Seamless WYSIWYG Markdown Editor (TipTap / ProseMirror)
@@ -2630,6 +2648,16 @@ kbd {
   border-radius: var(--radius-card, 10px);
   cursor: pointer;
   transition: background-color 120ms ease;
+}
+.typora-visual-block.is-mermaid:not(.is-editing) .typora-visual-preview {
+  cursor: zoom-in;
+}
+.typora-visual-block.is-mermaid .typora-visual-actions {
+  opacity: 0.55;
+  padding: 2px 4px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(4px);
 }
 
 .typora-visual-block:not(.is-editing) .typora-visual-preview:hover {

@@ -62,7 +62,7 @@ export type TyporaRenderContext = {
   onOpenEntry?: (path: string) => void;
   onRevealFile?: (path: string) => void;
   onOpenExternal?: (path: string) => void;
-  onZoomImage?: (payload: { src: string; title: string; path?: string }) => void;
+  onZoomImage?: (payload: { src?: string; svg?: string; title: string; path?: string }) => void;
 };
 
 let mermaidLoader: Promise<typeof import('mermaid')['default']> | null = null;
@@ -71,16 +71,19 @@ function loadMermaid() {
   return mermaidLoader;
 }
 
-function MermaidDiagram({ code, scheme }: { code: string; scheme: Scheme }) {
+function MermaidDiagram({ code, scheme, onSvgChange }: { code: string; scheme: Scheme; onSvgChange?: (svg: string) => void }) {
   const uid = useId().replace(/:/g, '');
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
+  const onSvgChangeRef = useRef(onSvgChange);
+  onSvgChangeRef.current = onSvgChange;
 
   useEffect(() => {
     const trimmed = code.trim();
     if (!trimmed) {
       setSvg('');
       setError('');
+      onSvgChangeRef.current?.('');
       return;
     }
     let cancelled = false;
@@ -97,10 +100,12 @@ function MermaidDiagram({ code, scheme }: { code: string; scheme: Scheme }) {
         if (!cancelled) {
           setSvg(rendered.svg);
           setError('');
+          onSvgChangeRef.current?.(rendered.svg);
         }
       }).catch((reason) => {
         if (!cancelled) {
           setError(reason instanceof Error ? reason.message : 'Mermaid 语法有误');
+          onSvgChangeRef.current?.('');
         }
       });
     }, 180);
@@ -155,9 +160,11 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
   const isMath = language === 'math' || language === 'latex' || language === 'katex';
   const isVisual = isMermaid || isMath;
   const [editingVisual, setEditingVisual] = useState(!textContent.trim());
+  const [mermaidSvg, setMermaidSvg] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const scheme: Scheme = extension.options.renderContextRef?.current?.scheme ?? 'dark';
+  const ctx: TyporaRenderContext | undefined = extension.options.renderContextRef?.current;
+  const scheme: Scheme = ctx?.scheme ?? 'dark';
 
   // True Typora behavior: open source drawer when caret enters, collapse cleanly when caret leaves
   useEffect(() => {
@@ -231,6 +238,10 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
 
   if (isVisual) {
     const showCode = editingVisual || !textContent.trim();
+    const openMermaidZoom = () => {
+      if (!isMermaid || !mermaidSvg) return;
+      ctx?.onZoomImage?.({ svg: mermaidSvg, title: 'Mermaid 图表（滚轮缩放 / 拖拽平移）' });
+    };
     return (
       <NodeViewWrapper
         className={`typora-visual-block${isMath ? ' is-math' : ' is-mermaid'}${showCode ? ' is-editing' : ''}`}
@@ -238,11 +249,28 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
         <div
           className="typora-visual-preview"
           contentEditable={false}
-          onClick={toggleVisualEditor}
-          title={showCode ? '点击收起源码 (Esc / ⌘↩)' : '点击编辑源码'}
+          onClick={() => {
+            if (isMermaid && !showCode && mermaidSvg) {
+              openMermaidZoom();
+              return;
+            }
+            toggleVisualEditor();
+          }}
+          title={showCode ? '点击收起源码 (Esc / ⌘↩)' : (isMermaid && mermaidSvg ? '点击放大查看图表（滚轮缩放 / 拖拽）' : '点击编辑源码')}
         >
           <div className="typora-visual-actions" onClick={(e) => e.stopPropagation()}>
             <span className="typora-visual-badge">{isMath ? 'LaTeX' : 'Mermaid'}</span>
+            {isMermaid && mermaidSvg && (
+              <button
+                type="button"
+                className="typora-code-btn"
+                onClick={openMermaidZoom}
+                title="放大查看图表（支持滚轮缩放与拖拽）"
+              >
+                <Maximize2 size={13} />
+                <span>放大</span>
+              </button>
+            )}
             <button
               type="button"
               className="typora-code-btn"
@@ -253,7 +281,7 @@ function TyporaCodeBlockView({ node, updateAttributes, selected, editor, extensi
               <span>{showCode ? '预览' : '编辑'}</span>
             </button>
           </div>
-          {isMath ? <KatexFormula code={textContent} /> : <MermaidDiagram code={textContent} scheme={scheme} />}
+          {isMath ? <KatexFormula code={textContent} /> : <MermaidDiagram code={textContent} scheme={scheme} onSvgChange={setMermaidSvg} />}
         </div>
         <div className="typora-visual-source" hidden={!showCode}>
           <pre className="typora-code-pre">
