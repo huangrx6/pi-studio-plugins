@@ -97,6 +97,25 @@
         "alt": "PPT 工坊四视图工作台：左侧 16:9 缩略图轨、中间 12 列网格图表幻灯片、底部悬浮操作栏与右侧风格及槽位抽屉",
         "example": "帮我根据这份季度复盘材料做一份 8 页管理层汇报 PPT，先梳理大纲再给 3 套风格方案。"
       }
+    },
+    "studio.keep-awake": {
+      "packageDir": "packages/keep-awake",
+      "summary": "按时长或指定时刻保持电脑唤醒，拔电、低电量与合盖运行都有安全收尾。",
+      "description": "独立的桌面防休眠插件：支持无限期、快捷时长、自定义时长与直到指定时刻，可让显示器照常熄灭或在闲置后拉起屏幕保护；拔掉充电器、断开扩展坞、电池低电量或锁屏时自动结束或暂停，MacBook 合盖运行带一次性授权与崩溃自恢复。",
+      "keywords": ["防休眠", "保持唤醒", "屏幕保护", "电源", "合盖运行", "咖啡因", "amphetamine", "keep awake", "caffeine"],
+      "publishedAt": "2026-12-10T00:00:00.000Z",
+      "media": {
+        "cover": {
+          "dark": "previews/keep-awake-cover-dark.webp",
+          "light": "previews/keep-awake-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/keep-awake-preview-dark.webp",
+          "light": "previews/keep-awake-preview-light.webp"
+        },
+        "alt": "底部状态栏的防休眠控制面板：无限期会话、快捷时长与电源离席保护开关",
+        "example": "保持唤醒两小时，拔掉充电器就自动结束。"
+      }
     }
   }
 }

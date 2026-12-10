@@ -15,6 +15,7 @@ Pi Studio 桌面端已默认内置该 HTTPS 源（`官方精选`）。任何合�
 | **任务看板** | `studio.task-board` | `2.1.8` | `/taskboard` | 7 | 跨工作区全局任务看板，支持分列独立滚动、多项目标签关联、进展时间线、归档恢复与 AI 日报/周报梳理。 |
 | **知识库** | `studio.notes-library` | `1.7.12` | `/notes` | 4 | 本地优先 PARA 知识库工作台，内置 Typora 风格实时编辑器（支持 `90 Assets` 与 `![[...]]` 嵌入、导出 PDF/HTML、Mermaid/公式点击即改）、虚拟化目录树与事务型链接改写、PDF/Excel/CSV/Word/PPT/图片全格式内联编辑与 AI 检索写入。 |
 | **Excalidraw** | `studio.excalidraw` | `2.2.0` | `/excalidraw` | 2 | 独立实时白板与架构绘图工作台，支持 7 类技术图（含原生时序图与多阶段零交叉流程）、防拖动正交路由、对话逐笔绘图、手动画布编辑与本地导出。 |
+| **防止电脑休眠** | `studio.keep-awake` | `1.0.0` | `/keepawake` | 0 | 独立桌面防休眠：无限期 / 快捷时长 / 自定义时长 / 直到时刻，可让显示器照常熄灭或在闲置后拉起屏幕保护；拔电、拔扩展坞、低电量与锁屏自动收尾，MacBook 合盖运行带一次性授权与崩溃自恢复。 |
 
 ## 架构与安全边界
 
@@ -30,11 +31,13 @@ Pi Studio 桌面端已默认内置该 HTTPS 源（`官方精选`）。任何合�
 pi-studio-plugins/
 ├── catalog.json                  # 官方插件目录元数据、预览图与媒体声明
 ├── registry.json                 # 本地调试用注册表（由 build-registry.mjs 生成）
-├── packages/                     # 4 款官方插件发布包（清单、扩展运行时、离线 UI、内置技能、图标）
+├── packages/                     # 6 款官方插件发布包（清单、扩展运行时、离线 UI、内置技能、图标）
 │   ├── workflow-studio/
 │   ├── task-board/
 │   ├── notes-library/
-│   └── excalidraw/
+│   ├── excalidraw/
+│   ├── ppt-studio/
+│   └── keep-awake/
 ├── src/                          # 插件前端源码（含 workflow-studio React Flow UI 及共享主题/样式）
 ├── previews/                     # 插件市场 3D 封面与实机预览 WebP 资产（亮/暗双版本）
 ├── website/                      # 官方插件市场官网源码（明青主题、交互演示、离线 registry-data.js）

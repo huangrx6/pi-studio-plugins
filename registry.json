@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Pi Studio 官方插件",
-  "updatedAt": "2026-12-09T08:31:07.816Z",
+  "updatedAt": "2026-12-10T05:11:51.681Z",
   "plugins": [
     {
       "id": "studio.excalidraw",
@@ -562,6 +562,82 @@
           "packagePath": "packages/ppt-studio",
           "sha256": "9cd07e05e44b9f007e9a17e39b1f5a644d0bc17430311f28c96f810826c8d296",
           "publishedAt": "2026-12-05T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "studio.keep-awake",
+      "name": "防止电脑休眠",
+      "publisher": "Pi Studio",
+      "summary": "按时长或指定时刻保持电脑唤醒，拔电、低电量与合盖运行都有安全收尾。",
+      "description": "独立的桌面防休眠插件：支持无限期、快捷时长、自定义时长与直到指定时刻，可让显示器照常熄灭或在闲置后拉起屏幕保护；拔掉充电器、断开扩展坞、电池低电量或锁屏时自动结束或暂停，MacBook 合盖运行带一次性授权与崩溃自恢复。",
+      "category": "utilities",
+      "repository": "https://github.com/huangrx6/pi-studio-plugins",
+      "keywords": [
+        "防休眠",
+        "保持唤醒",
+        "屏幕保护",
+        "电源",
+        "合盖运行",
+        "咖啡因",
+        "amphetamine",
+        "keep awake",
+        "caffeine"
+      ],
+      "media": {
+        "cover": {
+          "dark": "previews/keep-awake-cover-dark.webp",
+          "light": "previews/keep-awake-cover-light.webp"
+        },
+        "preview": {
+          "dark": "previews/keep-awake-preview-dark.webp",
+          "light": "previews/keep-awake-preview-light.webp"
+        },
+        "alt": "底部状态栏的防休眠控制面板：无限期会话、快捷时长与电源离席保护开关",
+        "example": "保持唤醒两小时，拔掉充电器就自动结束。"
+      },
+      "provides": {
+        "extension": true,
+        "extensionDetails": {
+          "path": "extension",
+          "id": "studio.keep-awake",
+          "name": "防止电脑休眠",
+          "description": "无限期 / 定时 / 直到时刻保持唤醒，支持允许显示器睡眠、闲置屏保触发、拔电梯级保护、低电量熔断与 MacBook 合盖运行。",
+          "tools": [],
+          "toolDetails": [],
+          "panels": [
+            {
+              "id": "chip",
+              "title": "防止电脑休眠",
+              "description": "",
+              "slot": "status.chip",
+              "scope": ""
+            },
+            {
+              "id": "control",
+              "title": "防止电脑休眠",
+              "description": "",
+              "slot": "status.detail",
+              "scope": "global"
+            }
+          ],
+          "commands": [
+            {
+              "id": "keepawake",
+              "title": "打开防休眠控制",
+              "description": "在底部状态栏展开防休眠控制面板。",
+              "placement": "composer"
+            }
+          ]
+        }
+      },
+      "icon": "assets/icon.png",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "packagePath": "packages/keep-awake",
+          "sha256": "b95ec8d6e1b5f148c092e93c43552b4bae5f4e87078268eb9795f665ad46185a",
+          "publishedAt": "2026-12-10T00:00:00.000Z"
         }
       ]
     }

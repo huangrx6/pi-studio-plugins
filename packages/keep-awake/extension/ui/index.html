@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>防止电脑休眠</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <section id="hero" class="hero" data-state="off" aria-label="当前防休眠状态">
+    <div class="hero-main">
+      <div class="hero-status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <div class="hero-copy">
+          <div class="hero-primary">
+            <output id="hero-value" class="hero-value" aria-live="polite">未开启</output>
+            <span id="hero-tag" class="hero-tag" hidden>已生效</span>
+          </div>
+          <div id="hero-sub" class="hero-sub">允许电脑按系统设置休眠</div>
+        </div>
+      </div>
+      <div class="hero-cta">
+        <button id="btn-primary-toggle" class="cta-btn" type="button">保持唤醒</button>
+        <button id="retry" class="cta-btn is-subtle" type="button" hidden>重试</button>
+      </div>
+    </div>
+
+    <div id="hero-progress-wrap" class="hero-progress-wrap" hidden>
+      <div class="progress-track" aria-hidden="true">
+        <div id="hero-progress-bar" class="progress-fill"></div>
+      </div>
+      <div class="hero-extend">
+        <button id="extend-15" class="chip-btn" type="button">+15m</button>
+        <button id="extend-60" class="chip-btn" type="button">+1h</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="notice" class="notice" role="status" hidden>
+    <span id="notice-text" class="notice-text"></span>
+    <button id="dismiss" class="notice-close" type="button" aria-label="关闭提示">×</button>
+  </div>
+
+  <section class="presets-block" aria-label="定时唤醒">
+    <div class="preset-grid">
+      <button class="preset" data-minutes="15" type="button">15m</button>
+      <button class="preset" data-minutes="30" type="button">30m</button>
+      <button class="preset" data-minutes="60" type="button">1h</button>
+      <button class="preset" data-minutes="120" type="button">2h</button>
+      <button class="preset" data-minutes="240" type="button">4h</button>
+      <button class="preset" data-minutes="480" type="button">8h</button>
+      <button class="preset" data-action="indefinite" type="button">无限期</button>
+      <button id="custom-toggle" class="preset" type="button" aria-expanded="false" aria-controls="custom">自定义</button>
+    </div>
+
+    <div id="custom" class="custom" hidden>
+      <div class="seg" role="tablist" aria-label="自定义方式">
+        <button id="tab-duration" class="seg-item is-active" type="button" role="tab" aria-selected="true" aria-controls="form-duration">按时长</button>
+        <button id="tab-until" class="seg-item" type="button" role="tab" aria-selected="false" aria-controls="form-until">直到时刻</button>
+      </div>
+      <form id="form-duration" class="custom-form">
+        <div class="num-field">
+          <input id="input-hours" type="number" min="0" max="24" value="1" inputmode="numeric" aria-label="小时">
+          <span>小时</span>
+        </div>
+        <div class="num-field">
+          <input id="input-minutes" type="number" min="0" max="59" value="30" inputmode="numeric" aria-label="分钟">
+          <span>分钟</span>
+        </div>
+        <button class="submit-btn" type="submit">开启</button>
+      </form>
+      <form id="form-until" class="custom-form" hidden>
+        <input id="input-until" class="time-field" type="time" value="22:00" required aria-label="结束时刻">
+        <button class="submit-btn" type="submit">开启</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="group-card" aria-label="显示与合盖设置">
+    <label class="setting-row">
+      <span class="setting-copy">
+        <span class="setting-title">允许显示器睡眠</span>
+        <span id="display-sleep-sub" class="setting-sub">系统保持唤醒，屏幕可自动熄灭</span>
+      </span>
+      <input id="opt-display-sleep" class="switch" type="checkbox" role="switch">
+    </label>
+
+    <div id="screensaver-row" class="setting-row is-composite">
+      <div class="setting-copy">
+        <span class="setting-title">闲置后运行屏保</span>
+        <span class="setting-sub">静置自动启动</span>
+      </div>
+      <div class="setting-controls">
+        <div id="screensaver-min-group" class="mini-pills" role="group" aria-label="屏保闲置时长">
+          <button class="mini-pill" data-ss-min="1" type="button">1m</button>
+          <button class="mini-pill" data-ss-min="3" type="button">3m</button>
+          <button class="mini-pill" data-ss-min="5" type="button">5m</button>
+          <button class="mini-pill" data-ss-min="10" type="button">10m</button>
+        </div>
+        <input id="opt-screensaver" class="switch" type="checkbox" role="switch" aria-label="启用闲置后运行屏幕保护">
+      </div>
+    </div>
+
+    <div id="lid" class="setting-row-wrap" hidden>
+      <label class="setting-row">
+        <span class="setting-copy">
+          <span class="setting-title">合盖后保持运行</span>
+          <span id="lid-status" class="setting-sub">需管理员授权，随会话生效</span>
+        </span>
+        <input id="opt-lid" class="switch" type="checkbox" role="switch" aria-describedby="lid-status">
+      </label>
+    </div>
+  </section>
+
+  <section id="guard-card" class="group-card guard-card" aria-label="离席与电源保护">
+    <button id="guard-toggle" class="guard-head" type="button" aria-expanded="false" aria-controls="guard-body">
+      <span class="guard-title">离席与电源保护</span>
+      <span class="guard-meta">
+        <span id="guard-summary" class="guard-summary">拔电结束 · ≤20%</span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4.5 6.25 8 9.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+    </button>
+
+    <div id="guard-body" class="guard-body" hidden>
+      <div id="battery-row" class="guard-stack">
+        <div class="guard-label-row">
+          <span class="setting-title">拔掉充电器后</span>
+          <span class="setting-sub">3 秒防抖确认</span>
+        </div>
+        <div id="battery-policy-seg" class="seg" role="radiogroup" aria-label="拔掉充电器后的动作">
+          <button class="seg-item" data-battery-policy="stop" type="button" role="radio" aria-checked="false">结束会话</button>
+          <button class="seg-item" data-battery-policy="pause" type="button" role="radio" aria-checked="false">暂停待复电</button>
+          <button class="seg-item" data-battery-policy="keep" type="button" role="radio" aria-checked="false">继续保持</button>
+        </div>
+      </div>
+
+      <label id="stop-lid-battery-row" class="setting-row is-compact" hidden>
+        <span class="setting-copy">
+          <span class="setting-title">拔电立即关闭合盖运行</span>
+          <span class="setting-sub">防止合盖装包后持续发热</span>
+        </span>
+        <input id="opt-stop-lid-battery" class="switch" type="checkbox" role="switch">
+      </label>
+
+      <div id="low-battery-row" class="guard-stack">
+        <div class="guard-label-row">
+          <span class="setting-title">电池低电量自动结束</span>
+        </div>
+        <div id="low-battery-seg" class="seg seg-4" role="radiogroup" aria-label="低电量保护阈值">
+          <button class="seg-item" data-low-battery="0" type="button" role="radio" aria-checked="false">关闭</button>
+          <button class="seg-item" data-low-battery="10" type="button" role="radio" aria-checked="false">10%</button>
+          <button class="seg-item" data-low-battery="20" type="button" role="radio" aria-checked="false">20%</button>
+          <button class="seg-item" data-low-battery="30" type="button" role="radio" aria-checked="false">30%</button>
+        </div>
+      </div>
+
+      <label id="display-removed-row" class="setting-row is-compact">
+        <span class="setting-copy">
+          <span class="setting-title">断开外接显示器后结束</span>
+          <span class="setting-sub">拔掉扩展坞仅剩内置屏时自动收尾</span>
+        </span>
+        <input id="opt-display-removed" class="switch" type="checkbox" role="switch">
+      </label>
+
+      <label class="setting-row is-compact">
+        <span class="setting-copy">
+          <span class="setting-title">锁定屏幕后自动结束</span>
+        </span>
+        <input id="opt-screen-lock" class="switch" type="checkbox" role="switch">
+      </label>
+    </div>
+  </section>
+</body>
+</html>

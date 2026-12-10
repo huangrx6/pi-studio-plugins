@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "algorithm": "sha256",
+  "files": [
+    {
+      "path": "core/engine.mjs",
+      "sha256": "b78f9b95a1cb5798b8a2b316aac25edcf697b65d994318bec30c7519f56dc7ad",
+      "size": 16024
+    },
+    {
+      "path": "core/lid-guard.pl",
+      "sha256": "57bb5e1722ac4a17bb54743e99af86d6784c5f9dbb4aa2c0efd4282a6025f12c",
+      "size": 5884
+    },
+    {
+      "path": "core/mac-lid.mjs",
+      "sha256": "09680ade133bd34368e3894b6308671cc2d738914f1e9d506b1dded634430f32",
+      "size": 8643
+    },
+    {
+      "path": "core/power-guard.mjs",
+      "sha256": "969c607f9c1148896c95aca93c3c6fab06a6f60081b2b02dc60d1a5a376646a6",
+      "size": 8760
+    },
+    {
+      "path": "core/screen-saver.mjs",
+      "sha256": "6d1be4fe83ffaba2d1b5d113fa5e61bd4bc74be42f078f5c0c9e5a0a30e463db",
+      "size": 4134
+    },
+    {
+      "path": "core/store.mjs",
+      "sha256": "720de82193c3b8f7824dee35299315a86d1d70e9b51aa200a72b74a787e5f35d",
+      "size": 4619
+    },
+    {
+      "path": "extension.mjs",
+      "sha256": "18debf5d8077d714ba9d907b3e16d7bafe3db39211ffb22359e0fe4425d3d462",
+      "size": 2114
+    },
+    {
+      "path": "pi-studio.extension.json",
+      "sha256": "1944c44bb12ddec38b4b6622127d860dd57fa5b7faa6ee642ce0570996e7ddbb",
+      "size": 1892
+    },
+    {
+      "path": "ui/app.js",
+      "sha256": "a768e831bb5f8035f9b9689833897cc1bed777b740776ac21ee22a6eaa3fbd5b",
+      "size": 14332
+    },
+    {
+      "path": "ui/index.html",
+      "sha256": "0e84639e181b9333f85d48d8cbcdd2b3e983955b96db6c5255903d1d61137904",
+      "size": 8759
+    },
+    {
+      "path": "ui/styles.css",
+      "sha256": "60fab32f9584095f0fd3632e5920f0853bf84bd34bf2678018935f47ff06461c",
+      "size": 15747
+    },
+    {
+      "path": "ui/transport.js",
+      "sha256": "a6a0a625c9c4dac2a407770657d9ea886680e35cb32763d609a5fb60a3a09395",
+      "size": 2517
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "kind": "plugin",
+  "id": "studio.keep-awake",
+  "name": "防止电脑休眠",
+  "version": "1.0.0",
+  "publisher": "Pi Studio",
+  "description": "按时长或指定时刻保持电脑唤醒，允许显示器照常熄灭，并在闲置时唤醒屏幕保护；拔电、低电量与断扩展坞自动收尾，MacBook 可安全合盖运行。",
+  "category": "utilities",
+  "icon": "assets/icon.png",
+  "provides": {
+    "extension": { "path": "extension" }
+  }
+}

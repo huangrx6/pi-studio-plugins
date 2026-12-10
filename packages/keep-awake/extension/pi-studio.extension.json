@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "id": "studio.keep-awake",
+  "name": "防止电脑休眠",
+  "version": "1.0.0",
+  "author": "Pi Studio",
+  "publisher": "Pi Studio",
+  "license": "MIT",
+  "engines": {
+    "piStudio": ">=0.0.20"
+  },
+  "description": "无限期 / 定时 / 直到时刻保持唤醒，支持允许显示器睡眠、闲置屏保触发、拔电梯级保护、低电量熔断与 MacBook 合盖运行。",
+  "permissions": [
+    "ui.panels",
+    "ui.data",
+    "ui.commands"
+  ],
+  "runtime": {
+    "durableEntry": "extension.mjs"
+  },
+  "contributes": {
+    "panels": [
+      {
+        "id": "chip",
+        "title": "防止电脑休眠",
+        "slot": "status.chip",
+        "icon": "coffee",
+        "size": "compact",
+        "priority": 10,
+        "details": "control",
+        "content": [
+          {
+            "kind": "dataView",
+            "sourceId": "user:studio.keep-awake/summary",
+            "fallback": [
+              {
+                "kind": "text",
+                "text": "关闭"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "control",
+        "title": "防止电脑休眠",
+        "slot": "status.detail",
+        "icon": "coffee",
+        "size": "compact",
+        "priority": 10,
+        "view": {
+          "entry": "ui/index.html",
+          "scope": "global",
+          "sourceId": "state"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "id": "keepawake",
+        "title": "打开防休眠控制",
+        "description": "在底部状态栏展开防休眠控制面板。",
+        "placement": "composer",
+        "action": {
+          "kind": "openPanel",
+          "panelId": "control"
+        }
+      }
+    ],
+    "dataSources": [
+      {
+        "id": "summary",
+        "title": "防休眠状态摘要"
+      },
+      {
+        "id": "state",
+        "title": "防休眠会话控制"
+      }
+    ]
+  }
+}
