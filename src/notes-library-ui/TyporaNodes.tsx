@@ -423,7 +423,58 @@ export function createTyporaCodeBlock(renderContextRef: { current: TyporaRenderC
         ...this.parent?.(),
         Tab: () => {
           if (!this.editor.isActive('codeBlock')) return false;
-          return this.editor.commands.insertContent('  ');
+          const { state, view } = this.editor;
+          const { selection } = state;
+          const { $from } = selection;
+          if ($from.parent.type.name !== 'codeBlock') return false;
+          if (selection.empty) {
+            view.dispatch(state.tr.insertText('  ', selection.from, selection.to));
+            return true;
+          }
+          const blockStart = $from.start();
+          const blockEnd = $from.end();
+          const selFrom = Math.max(blockStart, selection.from);
+          const selTo = Math.min(blockEnd, selection.to);
+          const text = $from.parent.textContent;
+          const localFrom = selFrom - blockStart;
+          const localTo = selTo - blockStart;
+          const lineStart = text.lastIndexOf('\n', localFrom - 1) + 1;
+          const slice = text.slice(lineStart, localTo);
+          const indented = slice.split('\n').map(line => '  ' + line).join('\n');
+          const tr = state.tr.insertText(indented, blockStart + lineStart, blockStart + localTo);
+          tr.setSelection(TextSelection.create(tr.doc, blockStart + lineStart, blockStart + lineStart + indented.length));
+          view.dispatch(tr);
+          return true;
+        },
+        'Shift-Tab': () => {
+          if (!this.editor.isActive('codeBlock')) return false;
+          const { state, view } = this.editor;
+          const { selection } = state;
+          const { $from } = selection;
+          if ($from.parent.type.name !== 'codeBlock') return false;
+          const blockStart = $from.start();
+          const blockEnd = $from.end();
+          const selFrom = Math.max(blockStart, selection.from);
+          const selTo = Math.min(blockEnd, selection.to);
+          const text = $from.parent.textContent;
+          const localFrom = selFrom - blockStart;
+          const localTo = selTo - blockStart;
+          const lineStart = text.lastIndexOf('\n', localFrom - 1) + 1;
+          const slice = text.slice(lineStart, localTo);
+          const lines = slice.split('\n');
+          const outdented = lines.map(line => line.replace(/^(?:\t| {1,2})/, ''));
+          if (outdented.every((line, i) => line === lines[i])) return true;
+          const nextText = outdented.join('\n');
+          const tr = state.tr.insertText(nextText, blockStart + lineStart, blockStart + localTo);
+          if (selection.empty) {
+            const removed = lines[0].length - outdented[0].length;
+            const caret = Math.max(blockStart + lineStart, selection.from - removed);
+            tr.setSelection(TextSelection.create(tr.doc, caret));
+          } else {
+            tr.setSelection(TextSelection.create(tr.doc, blockStart + lineStart, blockStart + lineStart + nextText.length));
+          }
+          view.dispatch(tr);
+          return true;
         },
         'Mod-Enter': () => {
           if (!this.editor.isActive('codeBlock')) return false;
@@ -1255,6 +1306,107 @@ export function createTyporaWikiEmbed(renderContextRef: { current: TyporaRenderC
 
     addNodeView() {
       return ReactNodeViewRenderer(TyporaWikiEmbedView);
+    },
+  });
+}
+
+export function createTyporaTabIndent() {
+  const findNearestListItem = ($pos: { depth: number; node: (d: number) => { type: { name: string } } }): 'taskItem' | 'listItem' | null => {
+    for (let d = $pos.depth; d >= 1; d -= 1) {
+      const name = $pos.node(d).type.name;
+      if (name === 'taskItem' || name === 'listItem') return name;
+    }
+    return null;
+  };
+
+  return Extension.create({
+    name: 'typoraTabIndent',
+    priority: 120,
+    addKeyboardShortcuts() {
+      return {
+        Tab: () => {
+          if (!this.editor.isEditable) return false;
+          const { state, view } = this.editor;
+          const { selection } = state;
+          const { $from } = selection;
+
+          // Code blocks have dedicated single/multi-line ASCII-space indentation in TyporaCodeBlock
+          if ($from.parent.type.name === 'codeBlock') return false;
+
+          // Tables navigate between cells
+          if (this.editor.isActive('table')) {
+            this.editor.commands.goToNextCell();
+            return true;
+          }
+
+          // Lists & task lists nest the innermost item (and never leak focus on the 1st item)
+          const listItemType = findNearestListItem($from);
+          if (listItemType) {
+            this.editor.commands.sinkListItem(listItemType);
+            return true;
+          }
+
+          // Plain paragraphs / headings / blockquotes: use 2 NBSP so Markdown never converts
+          // repeated Tab indents (4+ leading ASCII spaces) into indented code blocks on save.
+          const INDENT = '\u00A0\u00A0';
+          if (selection.empty) {
+            view.dispatch(state.tr.insertText(INDENT, selection.from, selection.to));
+            return true;
+          }
+          const positions: number[] = [];
+          state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+            if (node.isTextblock && node.type.name !== 'codeBlock') {
+              positions.push(pos + 1);
+              return false;
+            }
+            return true;
+          });
+          if (!positions.length) return true;
+          let tr = state.tr;
+          for (let i = positions.length - 1; i >= 0; i -= 1) {
+            tr = tr.insertText(INDENT, positions[i]);
+          }
+          view.dispatch(tr);
+          return true;
+        },
+        'Shift-Tab': () => {
+          if (!this.editor.isEditable) return false;
+          const { state, view } = this.editor;
+          const { selection } = state;
+          const { $from } = selection;
+
+          if ($from.parent.type.name === 'codeBlock') return false;
+
+          if (this.editor.isActive('table')) {
+            this.editor.commands.goToPreviousCell();
+            return true;
+          }
+
+          const listItemType = findNearestListItem($from);
+          if (listItemType) {
+            this.editor.commands.liftListItem(listItemType);
+            return true;
+          }
+
+          const ranges: Array<{ from: number; to: number }> = [];
+          state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+            if (node.isTextblock && node.type.name !== 'codeBlock') {
+              const match = /^(?:\t|\u3000|[\u00A0 ]{1,2})/.exec(node.textContent);
+              if (match) ranges.push({ from: pos + 1, to: pos + 1 + match[0].length });
+              return false;
+            }
+            return true;
+          });
+          if (ranges.length) {
+            let tr = state.tr;
+            for (let i = ranges.length - 1; i >= 0; i -= 1) {
+              tr = tr.delete(ranges[i].from, ranges[i].to);
+            }
+            view.dispatch(tr);
+          }
+          return true;
+        },
+      };
     },
   });
 }

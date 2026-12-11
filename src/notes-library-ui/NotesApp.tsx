@@ -1048,11 +1048,11 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
       return;
     }
     if (start === end) {
-      // execCommand keeps the textarea's native undo stack intact.
-      document.execCommand('insertText', false, '\t');
+      // execCommand keeps the textarea's native undo stack intact; 2 spaces matches Markdown list & code indentation.
+      document.execCommand('insertText', false, '  ');
       return;
     }
-    const indented = value.slice(lineStart, end).split('\n').map(line => '\t' + line).join('\n');
+    const indented = value.slice(lineStart, end).split('\n').map(line => '  ' + line).join('\n');
     el.setSelectionRange(lineStart, end);
     document.execCommand('insertText', false, indented);
     el.setSelectionRange(lineStart, lineStart + indented.length);
