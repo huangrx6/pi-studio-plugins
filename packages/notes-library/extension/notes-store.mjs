@@ -190,7 +190,7 @@ const VIEW_MODES = new Set(['live', 'source']);
 const VIEW_TABS = new Set(['outline', 'backlinks']);
 const VIEW_PAPERS = new Set(['white', 'warm', 'green', 'theme']);
 const VIEW_DEFAULTS = Object.freeze({
-  lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', docPaper: 'white', expanded: null, scroll: {}, sidebarWidth: null,
+  lastPath: '', tabs: [], pinnedTabs: [], mode: 'live', outline: false, outlineTab: 'outline', docPaper: 'white', sidebarOpen: true, expanded: null, scroll: {}, sidebarWidth: null,
 });
 
 function isPlainObject(value) {
@@ -230,6 +230,8 @@ function normalizeView(raw) {
   next.outlineTab = source.outlineTab ?? next.outlineTab;
   if (source.docPaper !== undefined && !VIEW_PAPERS.has(source.docPaper)) throw new NotesError('纸张颜色无效。');
   next.docPaper = source.docPaper ?? next.docPaper;
+  if (source.sidebarOpen !== undefined && typeof source.sidebarOpen !== 'boolean') throw new NotesError('目录栏开关无效。');
+  next.sidebarOpen = source.sidebarOpen ?? next.sidebarOpen;
   if (source.expanded !== undefined && source.expanded !== null) {
     if (!Array.isArray(source.expanded) || source.expanded.length > 2000) throw new NotesError('展开目录无效。');
   }
@@ -531,7 +533,7 @@ export async function openNotesStore(dataDirectory) {
       await persistConfig(next, appearance);
       // Path-bound state belongs to the previous library; keep only layout preferences.
       await persistView(normalizeView({
-        mode: view.mode, outline: view.outline, outlineTab: view.outlineTab, docPaper: view.docPaper, sidebarWidth: view.sidebarWidth,
+        mode: view.mode, outline: view.outline, outlineTab: view.outlineTab, docPaper: view.docPaper, sidebarOpen: view.sidebarOpen, sidebarWidth: view.sidebarWidth,
       }));
       root = next;
       invalidate();

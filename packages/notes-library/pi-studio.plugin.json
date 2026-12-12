@@ -3,7 +3,7 @@
   "kind": "plugin",
   "id": "studio.notes-library",
   "name": "知识库",
-  "version": "1.7.15",
+  "version": "1.7.16",
   "publisher": "Pi Studio",
   "description": "将已有的 notes 目录接入知识库工具面板。支持 Typora 风格实时编辑、Obsidian 90 Assets 图片与附件 ![[...]] 嵌入、Markdown 导出 PDF/HTML、事务型链接改写与虚拟目录树、PDF/Excel/CSV/Word/PPT/图片全格式内联编辑与保存，以及 AI 读写。",
   "category": "productivity",

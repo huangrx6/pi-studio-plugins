@@ -16,6 +16,7 @@ export type ViewState = {
   outline: boolean;
   outlineTab: OutlineTab;
   docPaper: PaperTone;
+  sidebarOpen: boolean;
   /** `null` = never recorded (sidebar opens with Inbox expanded); `[]` = user collapsed everything. */
   expanded: string[] | null;
   scroll: Record<string, number>;
@@ -35,6 +36,7 @@ export const DEFAULT_VIEW_STATE: Readonly<ViewState> = Object.freeze({
   outline: false,
   outlineTab: 'outline',
   docPaper: 'white',
+  sidebarOpen: true,
   expanded: null,
   scroll: {},
   sidebarWidth: null,
@@ -69,6 +71,7 @@ export function normalizeView(raw: unknown): ViewState {
     outline: source.outline === true,
     outlineTab: source.outlineTab === 'backlinks' ? 'backlinks' : 'outline',
     docPaper: source.docPaper === 'warm' || source.docPaper === 'green' || source.docPaper === 'theme' ? source.docPaper : 'white',
+    sidebarOpen: source.sidebarOpen !== false,
     expanded: Array.isArray(source.expanded)
       ? [...new Set(source.expanded.filter((item): item is string => typeof item === 'string'))]
       : null,

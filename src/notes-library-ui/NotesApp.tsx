@@ -111,7 +111,11 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
   const mode: ViewMode = view.mode;
   const outline = view.outline;
   const outlineTab = view.outlineTab;
-  const [nav, setNav] = useState(() => !matchMedia('(max-width: 730px)').matches);
+  const nav = view.sidebarOpen;
+  const setNav = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(nav) : next;
+    if (resolved !== nav) patchView({ sidebarOpen: resolved }, true);
+  };
   const sidebarWidth = view.sidebarWidth !== null && view.sidebarWidth >= SIDEBAR_BOUNDS.minimum && view.sidebarWidth <= SIDEBAR_BOUNDS.maximum
     ? view.sidebarWidth : SIDEBAR_BOUNDS.initial;
   const [htmlInteractive, setHtmlInteractive] = useState(true);
@@ -550,7 +554,6 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     pendingScrollRef.current = view.scroll[scrollKey(effectiveMode, next.path)] ?? 0;
     setEntry(next);
     setFolder(next.parent);
-    if (matchMedia('(max-width: 730px)').matches) setNav(false);
   }
 
   function clearActiveDocument() {
@@ -735,7 +738,6 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
         pendingScrollRef.current = 0;
         patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs, lastPath: note.path, mode: kind === 'html' ? 'source' : 'live' });
         if (kind === 'html') requestAnimationFrame(() => editRef.current?.focus());
-        if (matchMedia('(max-width: 730px)').matches) setNav(false);
       } else setFolder(result.path);
     });
   }
