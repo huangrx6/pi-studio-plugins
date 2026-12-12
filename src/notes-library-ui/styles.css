@@ -2082,20 +2082,27 @@ kbd {
   --doc-page-text: #142218;
   --doc-caret: #142218;
 }
-.notes-office-surface .notes-docx-composed[data-paper="white"] .docx-page {
+.notes-office-surface .notes-docx-composed[data-paper="white"] .docx-page:not(.docx-editor__loading-page) {
   background: #ffffff !important;
   color: #111827 !important;
   box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
 }
-.notes-office-surface .notes-docx-composed[data-paper="warm"] .docx-page {
+.notes-office-surface .notes-docx-composed[data-paper="warm"] .docx-page:not(.docx-editor__loading-page) {
   background: #faf5e6 !important;
   color: #1c1917 !important;
   box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
 }
-.notes-office-surface .notes-docx-composed[data-paper="green"] .docx-page {
+.notes-office-surface .notes-docx-composed[data-paper="green"] .docx-page:not(.docx-editor__loading-page) {
   background: #ecf5ec !important;
   color: #142218 !important;
   box-shadow: 0 2px 14px rgb(0 0 0 / 24%);
+}
+/* Keep the transient loading overlay calm on the themed canvas instead of flashing a 100%-wide white slab */
+.notes-office-surface .notes-docx-composed .docx-editor__loading,
+.notes-office-surface .notes-docx-composed .docx-editor__loading-surface,
+.notes-office-surface .notes-docx-composed .docx-editor__loading-page {
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .notes-office-surface .notes-docx-composed:is([data-paper="white"], [data-paper="warm"], [data-paper="green"]) :is(
   .docx-page-content,
@@ -2197,6 +2204,7 @@ kbd {
 }
 .notes-docx-ruler-wrap {
   flex: none;
+  height: 28px;
   min-height: 28px;
   padding: 4px 0 2px;
   overflow: hidden;
@@ -2207,6 +2215,7 @@ kbd {
   min-height: 0;
   min-width: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 /* PPTX Editor visual polish: locked rail width (never shrinks on slide switch), refined footer actions, hidden Y scrollbar */
