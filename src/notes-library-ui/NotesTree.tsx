@@ -125,19 +125,23 @@ function TreeRow({ row, shared, className, style, ...rest }: {
         },
       }));
     }
-    // EVERY row accepts drops: folders accept into themselves, files accept into their parent folder!
+    // EVERY row captures tree-entry drops so hovering a same-folder row or ancestor NEVER falls through to root!
     cleanups.push(dropTargetForElements({
       element,
       getData: () => ({ kind: 'tree-target', folder: targetFolder, rowPath: path }),
-      canDrop: ({ source }) => {
-        if (source.data?.kind !== 'tree-entry') return false;
+      canDrop: ({ source }) => source.data?.kind === 'tree-entry',
+      onDragEnter: ({ source }) => {
         const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-        return canMoveInto(paths, targetFolder);
-      },
-      onDragEnter: () => {
-        actionsRef.current.setDropTarget(targetFolder);
-        if (isFolder) actionsRef.current.scheduleExpand(path);
-        else actionsRef.current.cancelExpand();
+        if (canMoveInto(paths, targetFolder)) {
+          actionsRef.current.setDropTarget(targetFolder);
+        } else {
+          actionsRef.current.setDropTarget(null);
+        }
+        if (isFolder && !paths.some(item => item === path || path.startsWith(item + '/'))) {
+          actionsRef.current.scheduleExpand(path);
+        } else {
+          actionsRef.current.cancelExpand();
+        }
       },
       onDragLeave: () => {
         actionsRef.current.clearDropTarget(targetFolder);
@@ -215,6 +219,7 @@ export function NotesTree(props: {
   const [contextBlank, setContextBlank] = useState(false);
   const expandTimer = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootZoneRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
   const autoScrollVelRef = useRef(0);
   const autoScrollRafRef = useRef(0);
@@ -411,7 +416,34 @@ export function NotesTree(props: {
     }
   }
 
-  // Root drop target (move to library root) + external files + global monitor cleanup.
+  // Dedicated bottom blank-space root drop target (prevents row/gutter drags from ever falling through to root!)
+  useEffect(() => {
+    const zone = rootZoneRef.current;
+    if (!zone) return;
+    return dropTargetForElements({
+      element: zone,
+      getData: () => ({ kind: 'tree-root', folder: '' }),
+      canDrop: ({ source }) => source.data?.kind === 'tree-entry',
+      onDragEnter: ({ source }) => {
+        actionsRef.current.cancelExpand();
+        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
+        setDropTarget(canMoveInto(paths, '') ? '' : null);
+      },
+      onDragLeave: () => {
+        setDropTarget(current => (current === '' ? null : current));
+      },
+      onDrop: ({ source }) => {
+        stopAutoScroll();
+        setDropTarget(null);
+        setDragging([]);
+        setDraggedEntries([]);
+        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
+        if (canMoveInto(paths, '')) actionsRef.current.dropMove(paths, '');
+      },
+    });
+  }, [query]);
+
+  // Global monitor cleanup + external Finder files dropped in the sidebar.
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -433,28 +465,6 @@ export function NotesTree(props: {
         setDropTarget(null);
         setDragging([]);
         setDraggedEntries([]);
-      },
-    });
-    const root = dropTargetForElements({
-      element,
-      getData: () => ({ kind: 'tree-root', folder: '' }),
-      canDrop: ({ source }) => {
-        if (source.data?.kind !== 'tree-entry') return false;
-        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-        return canMoveInto(paths, '');
-      },
-      onDragEnter: ({ self, location }) => { if (location.current.dropTargets[0] === self) setDropTarget(''); },
-      onDragLeave: ({ self, location }) => {
-        if (location.current.dropTargets[0] === self) { setDropTarget(current => (current === '' ? null : current)); actionsRef.current.cancelExpand(); }
-      },
-      onDrop: ({ source, self, location }) => {
-        if (location.current.dropTargets[0] !== self) return;
-        stopAutoScroll();
-        setDropTarget(null);
-        setDragging([]);
-        setDraggedEntries([]);
-        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-        if (canMoveInto(paths, '')) actionsRef.current.dropMove(paths, '');
       },
     });
     const external = dropTargetForExternal({
@@ -487,7 +497,7 @@ export function NotesTree(props: {
         if (files.length) actionsRef.current.upload(files, target);
       },
     });
-    return () => { stopAutoScroll(); monitor(); root(); external(); };
+    return () => { stopAutoScroll(); monitor(); external(); };
   }, []);
 
   function select(paths: string[], anchor?: string) {
@@ -818,6 +828,7 @@ export function NotesTree(props: {
               </TreeRow>;
             })}
           </div>
+          <div ref={rootZoneRef} className="tree-root-dropzone" data-active={dropTarget === '' || undefined} />
           {props.welcome && <button className="tree-setup" type="button" onClick={props.onSettings}><CircleHelp size="var(--icon-sm)" />补齐 PARA 目录</button>}
           {tree.partial && <p className="quiet-tree-note">已显示部分目录</p>}
         </>}
