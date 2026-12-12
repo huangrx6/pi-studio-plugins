@@ -3,8 +3,10 @@ import {
   Archive, ChevronRight, CircleHelp, Code2, Compass, FileSpreadsheet, FileText, FileType2, Folder, FolderKanban,
   FolderOpen, Image, Inbox, LibraryBig, MoreHorizontal, Plus, Presentation, Search as SearchIcon, Settings2, X,
 } from 'lucide-react';
-import { useVirtualizer } from '@tanstack/react-virtual';
-import { draggable, dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
+import { draggable, dropTargetForElements, monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
+import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview';
 import { dropTargetForExternal } from '@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external';
 import { label, setDraggedEntries, type Entry, type Search, type SearchHit, type Section, type Tree } from './bridge';
 import { primaryModifier } from './viewState';
@@ -64,6 +66,19 @@ function Highlighted({ text, hits }: { text: string; hits: SearchHit[] }) {
     ? <span key={index}>{part.replaceAll('\r', '').replaceAll('\n', ' ')}</span> : part)}</>;
 }
 
+const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+
+function canMoveInto(paths: string[], targetFolder: string): boolean {
+  if (!paths.length) return false;
+  // Block moving a folder into itself or its own descendant
+  if (paths.some(item => item === targetFolder || (targetFolder !== '' && targetFolder.startsWith(item + '/')))) {
+    return false;
+  }
+  // Block no-op moves where every dragged item is already a direct child of targetFolder
+  if (paths.every(item => parentOf(item) === targetFolder)) return false;
+  return true;
+}
+
 function TreeRow({ row, shared, className, style, ...rest }: {
   row: EntryRow;
   shared: Shared;
@@ -74,6 +89,7 @@ function TreeRow({ row, shared, className, style, ...rest }: {
     const element = ref.current;
     if (!element) return;
     const isFolder = entry.kind === 'folder';
+    const targetFolder = isFolder ? path : entry.parent;
     const { selectionRef, entryByPathRef, actionsRef } = shared;
     const draggedPaths = () => (selectionRef.current.includes(path) ? [...selectionRef.current] : [path]);
     const cleanups: Array<() => void> = [];
@@ -81,7 +97,21 @@ function TreeRow({ row, shared, className, style, ...rest }: {
     if (!entry.section) {
       cleanups.push(draggable({
         element,
-        getInitialData: () => ({ paths: draggedPaths() }),
+        getInitialData: () => ({ kind: 'tree-entry', paths: draggedPaths() }),
+        onGenerateDragPreview: ({ nativeSetDragImage }) => {
+          setCustomNativeDragPreview({
+            nativeSetDragImage,
+            getOffset: pointerOutsideOfPreview({ x: '14px', y: '10px' }),
+            render: ({ container }) => {
+              const paths = draggedPaths();
+              const pill = document.createElement('div');
+              pill.className = 'tree-drag-preview';
+              const title = label(entry.name);
+              pill.textContent = paths.length > 1 ? `${title} 等 ${paths.length} 项` : title;
+              container.appendChild(pill);
+            },
+          });
+        },
         onDragStart: () => {
           const paths = draggedPaths();
           actionsRef.current.setDragging(paths);
@@ -89,39 +119,42 @@ function TreeRow({ row, shared, className, style, ...rest }: {
         },
         onDrop: () => {
           actionsRef.current.setDragging([]);
-          setDraggedEntries([]);
-        },
-      }));
-    }
-    if (isFolder) {
-      cleanups.push(dropTargetForElements({
-        element,
-        getData: () => ({ folder: path }),
-        canDrop: ({ source }) => {
-          const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-          return paths.length > 0 && !paths.some(item => item === path || path.startsWith(item + '/'));
-        },
-        onDragEnter: () => {
-          actionsRef.current.setDropTarget(path);
-          actionsRef.current.scheduleExpand(path);
-        },
-        onDragLeave: () => {
-          actionsRef.current.clearDropTarget(path);
-          actionsRef.current.cancelExpand();
-        },
-        onDrop: ({ source }) => {
-          actionsRef.current.cancelExpand();
           actionsRef.current.setDropTarget(null);
-          actionsRef.current.setDragging([]);
+          actionsRef.current.cancelExpand();
           setDraggedEntries([]);
-          const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-          if (paths.length) actionsRef.current.dropMove(paths, path);
         },
       }));
     }
+    // EVERY row accepts drops: folders accept into themselves, files accept into their parent folder!
+    cleanups.push(dropTargetForElements({
+      element,
+      getData: () => ({ kind: 'tree-target', folder: targetFolder, rowPath: path }),
+      canDrop: ({ source }) => {
+        if (source.data?.kind !== 'tree-entry') return false;
+        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
+        return canMoveInto(paths, targetFolder);
+      },
+      onDragEnter: () => {
+        actionsRef.current.setDropTarget(targetFolder);
+        if (isFolder) actionsRef.current.scheduleExpand(path);
+        else actionsRef.current.cancelExpand();
+      },
+      onDragLeave: () => {
+        actionsRef.current.clearDropTarget(targetFolder);
+        if (isFolder) actionsRef.current.cancelExpand();
+      },
+      onDrop: ({ source }) => {
+        actionsRef.current.cancelExpand();
+        actionsRef.current.setDropTarget(null);
+        actionsRef.current.setDragging([]);
+        setDraggedEntries([]);
+        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
+        if (canMoveInto(paths, targetFolder)) actionsRef.current.dropMove(paths, targetFolder);
+      },
+    }));
     return () => { for (const cleanup of cleanups) cleanup(); };
-  }, [entry.kind, entry.section, path, shared]);
-  return <div ref={ref} className={className} style={style} data-path={path} data-kind={entry.kind} data-section={entry.section} {...rest} />;
+  }, [entry.kind, entry.name, entry.parent, entry.section, path, shared]);
+  return <div ref={ref} className={className} style={style} data-path={path} data-parent={entry.parent} data-kind={entry.kind} data-section={entry.section} {...rest} />;
 }
 
 export function NotesTree(props: {
@@ -183,6 +216,10 @@ export function NotesTree(props: {
   const expandTimer = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
+  const autoScrollVelRef = useRef(0);
+  const autoScrollRafRef = useRef(0);
+  const draggingRef = useRef<string[]>([]);
+  draggingRef.current = dragging;
 
   const children = useMemo(() => {
     const grouped = new Map<string, Entry[]>();
@@ -247,7 +284,7 @@ export function NotesTree(props: {
     clearDropTarget: path => setDropTarget(current => (current === path ? null : current)),
     scheduleExpand: path => {
       window.clearTimeout(expandTimer.current);
-      expandTimer.current = window.setTimeout(() => { expand(path); }, 700);
+      expandTimer.current = window.setTimeout(() => { expand(path); }, 450);
     },
     cancelExpand: () => window.clearTimeout(expandTimer.current),
     dropMove: (paths, target) => props.onDropMove(paths, target),
@@ -290,11 +327,20 @@ export function NotesTree(props: {
   }, [children, expanded, creating]);
   const indexOfPath = useMemo(() => new Map(rows.flatMap((row, index) => (row.path ? [[row.path, index] as const] : []))), [rows]);
 
+  // Pin active dragged source row inside the virtualizer so edge auto-scrolling far away never unmounts it mid-drag
+  const pinnedDragIndex = dragging.length ? (indexOfPath.get(dragging[0]) ?? -1) : -1;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 12,
+    rangeExtractor: (range) => {
+      const next = defaultRangeExtractor(range);
+      if (pinnedDragIndex >= 0 && pinnedDragIndex < rows.length && !next.includes(pinnedDragIndex)) {
+        next.push(pinnedDragIndex);
+      }
+      return next;
+    },
   });
   // Only scroll to the active note when `selected` actually changes — NEVER when expanding/collapsing other folders.
   const lastScrolledSelectedRef = useRef('');
@@ -327,24 +373,88 @@ export function NotesTree(props: {
     });
   }, [props.revealTarget, virtualizer]);
 
-  // Root drop target (move to library root) + external files dropped anywhere in the sidebar.
+  function stopAutoScroll() {
+    autoScrollVelRef.current = 0;
+    if (autoScrollRafRef.current) {
+      window.cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = 0;
+    }
+  }
+
+  function updateAutoScroll(clientY: number) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const edge = 52;
+    let vel = 0;
+    if (clientY < rect.top + edge) {
+      const ratio = Math.min(1, Math.max(0, (rect.top + edge - clientY) / edge));
+      vel = -(2 + ratio * 12);
+    } else if (clientY > rect.bottom - edge) {
+      const ratio = Math.min(1, Math.max(0, (clientY - (rect.bottom - edge)) / edge));
+      vel = 2 + ratio * 12;
+    }
+    autoScrollVelRef.current = vel;
+    if (vel !== 0 && !autoScrollRafRef.current) {
+      const step = () => {
+        const node = scrollRef.current;
+        if (!node || !autoScrollVelRef.current) {
+          autoScrollRafRef.current = 0;
+          return;
+        }
+        node.scrollTop += autoScrollVelRef.current;
+        autoScrollRafRef.current = window.requestAnimationFrame(step);
+      };
+      autoScrollRafRef.current = window.requestAnimationFrame(step);
+    } else if (vel === 0) {
+      stopAutoScroll();
+    }
+  }
+
+  // Root drop target (move to library root) + external files + global monitor cleanup.
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
+    const monitor = monitorForElements({
+      canMonitor: ({ source }) => source.data?.kind === 'tree-entry',
+      onDrag: ({ location }) => {
+        const y = location.current.input.clientY;
+        const rect = element.getBoundingClientRect();
+        const x = location.current.input.clientX;
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+          updateAutoScroll(y);
+        } else {
+          stopAutoScroll();
+        }
+      },
+      onDrop: () => {
+        stopAutoScroll();
+        actionsRef.current.cancelExpand();
+        setDropTarget(null);
+        setDragging([]);
+        setDraggedEntries([]);
+      },
+    });
     const root = dropTargetForElements({
       element,
-      getData: () => ({ folder: '' }),
-      canDrop: ({ source }) => Array.isArray(source.data?.paths),
+      getData: () => ({ kind: 'tree-root', folder: '' }),
+      canDrop: ({ source }) => {
+        if (source.data?.kind !== 'tree-entry') return false;
+        const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
+        return canMoveInto(paths, '');
+      },
       onDragEnter: ({ self, location }) => { if (location.current.dropTargets[0] === self) setDropTarget(''); },
       onDragLeave: ({ self, location }) => {
         if (location.current.dropTargets[0] === self) { setDropTarget(current => (current === '' ? null : current)); actionsRef.current.cancelExpand(); }
       },
       onDrop: ({ source, self, location }) => {
         if (location.current.dropTargets[0] !== self) return;
+        stopAutoScroll();
         setDropTarget(null);
         setDragging([]);
+        setDraggedEntries([]);
         const paths: string[] = Array.isArray(source.data?.paths) ? source.data.paths : [];
-        if (paths.length) actionsRef.current.dropMove(paths, '');
+        if (canMoveInto(paths, '')) actionsRef.current.dropMove(paths, '');
       },
     });
     const external = dropTargetForExternal({
@@ -352,10 +462,18 @@ export function NotesTree(props: {
       onDragEnter: () => { dragDepth.current += 1; setExternalOver(true); },
       onDragLeave: () => {
         dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (!dragDepth.current) { setExternalOver(false); setExternalFolder(''); externalFolderRef.current = ''; }
+        if (!dragDepth.current) {
+          stopAutoScroll();
+          actionsRef.current.cancelExpand();
+          setExternalOver(false);
+          setExternalFolder('');
+          externalFolderRef.current = '';
+        }
       },
       onDrop: ({ source }) => {
         dragDepth.current = 0;
+        stopAutoScroll();
+        actionsRef.current.cancelExpand();
         setExternalOver(false);
         const target = externalFolderRef.current;
         setExternalFolder('');
@@ -369,7 +487,7 @@ export function NotesTree(props: {
         if (files.length) actionsRef.current.upload(files, target);
       },
     });
-    return () => { root(); external(); };
+    return () => { stopAutoScroll(); monitor(); root(); external(); };
   }, []);
 
   function select(paths: string[], anchor?: string) {
@@ -606,11 +724,22 @@ export function NotesTree(props: {
           else onRowContextMenu(event, path);
         }}
         onDragOver={event => {
-          const hovered = (event.target as HTMLElement).closest('[data-kind="folder"]')?.getAttribute('data-path') ?? '';
-          if (hovered !== externalFolderRef.current) { externalFolderRef.current = hovered; setExternalFolder(hovered); }
+          if (!draggingRef.current.length) updateAutoScroll(event.clientY);
+          const rowEl = (event.target as HTMLElement).closest('[data-path]') as HTMLElement | null;
+          const kind = rowEl?.getAttribute('data-kind');
+          const rowPath = rowEl?.getAttribute('data-path') ?? '';
+          const hovered = kind === 'folder' ? rowPath : (rowEl?.getAttribute('data-parent') ?? '');
+          if (hovered !== externalFolderRef.current) {
+            externalFolderRef.current = hovered;
+            setExternalFolder(hovered);
+            if (externalOver && kind === 'folder' && rowPath) actionsRef.current.scheduleExpand(rowPath);
+            else if (externalOver) actionsRef.current.cancelExpand();
+          }
         }}
         onDragLeave={event => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            stopAutoScroll();
+            actionsRef.current.cancelExpand();
             externalFolderRef.current = ''; setExternalFolder('');
           }
         }}
@@ -655,6 +784,8 @@ export function NotesTree(props: {
               const { entry, depth } = row;
               const path = entry.path;
               const sharedRow = shared;
+              const activeDropFolder = externalOver ? externalFolder : dropTarget;
+              const inDropScope = Boolean(activeDropFolder && path.startsWith(activeDropFolder + '/'));
               return <TreeRow
                 key={row.key}
                 row={row}
@@ -671,6 +802,7 @@ export function NotesTree(props: {
                 data-folder-selected={showFolderHighlight(entry) || undefined}
                 data-focus={focusPath === path || undefined}
                 data-drop={dropTarget === path || undefined}
+                data-drop-scope={inDropScope || undefined}
                 data-dragging={dragging.includes(path) || undefined}
                 data-external-drop={externalOver && externalFolder === path || undefined}
                 style={{ ...style, ...guides(depth), paddingInlineStart: (entry.kind === 'folder' ? 8 : 14) + Math.min(depth, 10) * 14 }}
@@ -691,5 +823,15 @@ export function NotesTree(props: {
         </>}
       </nav>
     </TreeContextMenu>
+    {(dropTarget !== null || externalOver) && (
+      <div className="tree-drop-banner" role="status" aria-live="polite">
+        <Folder size={13} aria-hidden="true" />
+        <span>
+          {externalOver
+            ? (externalFolder ? `上传到「${externalFolder.split('/').at(-1)}」` : '上传到默认附件目录')
+            : (dropTarget ? `移动到「${dropTarget.split('/').at(-1)}」` : '移动到知识库根目录')}
+        </span>
+      </div>
+    )}
   </ResizableSidebar>;
 }

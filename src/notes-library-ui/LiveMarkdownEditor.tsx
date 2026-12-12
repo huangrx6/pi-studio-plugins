@@ -338,6 +338,8 @@ export function LiveMarkdownEditor({
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [tableBar, setTableBar] = useState<TableBarPopup | null>(null);
   const [lightbox, setLightbox] = useState<LightboxPayload | null>(null);
+  const [dropOver, setDropOver] = useState(false);
+  const dropDepthRef = useRef(0);
 
   const renderContextRef = useRef<TyporaRenderContext>({ from, library, scheme });
   renderContextRef.current = {
@@ -725,18 +727,28 @@ export function LiveMarkdownEditor({
         }
         return false;
       },
-      handleDrop: (_view, event, _slice, moved) => {
+      handleDrop: (view, event, _slice, moved) => {
+        dropDepthRef.current = 0;
+        setDropOver(false);
         if (moved) return false;
+        const moveCaretToDrop = () => {
+          const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (coords && editorRef.current) {
+            editorRef.current.commands.setTextSelection(coords.pos);
+          }
+        };
         const dragged = getDraggedEntries();
         if (dragged.length) {
           event.preventDefault();
           setDraggedEntries([]);
+          moveCaretToDrop();
           insertVaultEntries(dragged);
           return true;
         }
         const files = Array.from(event.dataTransfer?.files ?? []).filter(isUploadable);
         if (!files.length) return false;
         event.preventDefault();
+        moveCaretToDrop();
         void insertImages(files);
         return true;
       },
@@ -930,7 +942,36 @@ export function LiveMarkdownEditor({
     <TreeContextMenu groups={menuGroups} onSelect={onMenuSelect} onOpenChange={open => {
       if (open) { setSlash(null); setEmbedSuggest(null); setBubble(null); setTableBar(null); }
     }}>
-    <div className="typora-shell">
+    <div
+      className="typora-shell"
+      data-drop-over={dropOver || undefined}
+      onDragEnter={(event) => {
+        if (readOnly) return;
+        const hasExternal = Array.from(event.dataTransfer?.types ?? []).includes('Files');
+        if (!hasExternal && !getDraggedEntries().length) return;
+        dropDepthRef.current += 1;
+        setDropOver(true);
+      }}
+      onDragOver={(event) => {
+        if (readOnly) return;
+        const hasExternal = Array.from(event.dataTransfer?.types ?? []).includes('Files');
+        if (!hasExternal && !getDraggedEntries().length) return;
+        event.preventDefault();
+      }}
+      onDragLeave={() => {
+        dropDepthRef.current = Math.max(0, dropDepthRef.current - 1);
+        if (!dropDepthRef.current) setDropOver(false);
+      }}
+      onDrop={() => {
+        dropDepthRef.current = 0;
+        setDropOver(false);
+      }}
+    >
+      {dropOver && (
+        <div className="typora-drop-hint" role="status" aria-live="polite">
+          松开即可插入到当前位置
+        </div>
+      )}
       <input ref={fileInputRef} type="file" hidden multiple accept="image/*,.pdf,.csv,.xlsx,.xls,.docx,.pptx" aria-label="插入图片或文件"
         onChange={event => {
           const files = Array.from(event.target.files ?? []);

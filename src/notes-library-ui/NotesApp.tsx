@@ -621,6 +621,38 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
     patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs }, true);
   }
 
+  function reorderTabs(fromPath: string, toPath: string, side: 'before' | 'after') {
+    if (fromPath === toPath) return;
+    const list = openTabs.map(t => t.path).filter(p => p !== fromPath);
+    const targetIdx = list.indexOf(toPath);
+    if (targetIdx < 0) return;
+    const insertAt = side === 'before' ? targetIdx : targetIdx + 1;
+    list.splice(insertAt, 0, fromPath);
+    const ordered = orderTabs(list, view.pinnedTabs);
+    patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs }, true);
+  }
+
+  function dropEntriesToTabBar(paths: string[], targetPath?: string, side: 'before' | 'after' = 'after') {
+    const files = paths
+      .map(p => entryByPath.get(p))
+      .filter((item): item is Entry => Boolean(item && item.kind !== 'folder'));
+    if (!files.length) return;
+    const base = openTabs.map(t => t.path);
+    const addPaths = files.map(f => f.path).filter(p => !base.includes(p));
+    let nextTabs = [...base];
+    if (addPaths.length) {
+      if (targetPath && nextTabs.includes(targetPath)) {
+        const idx = nextTabs.indexOf(targetPath);
+        nextTabs.splice(side === 'before' ? idx : idx + 1, 0, ...addPaths);
+      } else {
+        nextTabs = [...nextTabs, ...addPaths];
+      }
+      const ordered = orderTabs(nextTabs, view.pinnedTabs);
+      patchView({ tabs: ordered.tabs, pinnedTabs: ordered.pinnedTabs, lastPath: files[0].path }, true);
+    }
+    open(files[0], '', { keepTabs: true });
+  }
+
   function cycleTab(delta: 1 | -1) {
     if (openTabs.length < 2) return;
     const idx = openTabs.findIndex(t => t.path === activePath);
@@ -1158,6 +1190,8 @@ function NotesWorkspace({ library, sections, revision, choose, choosing, rootErr
           onCloseRight={closeRightTabs}
           onCloseAll={closeAllTabs}
           onTogglePin={togglePinTab}
+          onReorder={reorderTabs}
+          onDropEntries={dropEntriesToTabBar}
           onNewNote={() => newEntry(undefined, 'markdown')}
           onReveal={revealFile}
           onCopyRelativePath={p => copyPlainText(p, '已复制相对路径')}
